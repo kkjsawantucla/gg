@@ -17,6 +17,7 @@ g(raph)-g(cbh) Documentation
    science
    sites
    selection
+   transformations
    modifiers
    command_line
    examples
