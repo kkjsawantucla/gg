@@ -72,12 +72,12 @@ Configuration reference
 Top level
 ^^^^^^^^^
 
-=================  ===================================================================================
-``graph``          ``max_bond_ratio`` (default 1.2) and ``max_bond`` (default 0) of the connectivity graph
-``selections``     named atom selections (see :doc:`selection`); ``substrate`` is the default reference
-                   set for regions and adsorption sites
-``modifiers``      mapping ``name -> modifier specification`` (order preserved)
-=================  ===================================================================================
+==============  =======================================================================================
+``graph``       ``max_bond_ratio`` (default 1.2) and ``max_bond`` (default 0) of the connectivity graph
+``selections``  named atom selections (see :doc:`selection`); ``substrate`` is the default reference
+                set for regions and adsorption sites
+``modifiers``   mapping ``name -> modifier specification`` (order preserved)
+==============  =======================================================================================
 
 Modifier specification
 ^^^^^^^^^^^^^^^^^^^^^^
@@ -96,19 +96,19 @@ Every modifier accepts ``weight``, ``seed``, ``print_movie`` and ``unique``. The
 Rule
 ^^^^
 
-==================  =================================================================================
-``pattern``         labelled atoms, ``bonds``, ``not_bonded``, ``distances`` and ``unique`` (below)
-``actions``         list of one-key mappings, applied in order (below)
-``expect``          ``bonded`` / ``not_bonded`` label pairs checked on the product graph
-``composition``     ``conserve: true`` (canonical move) and/or ``min`` / ``max`` element counts
-``protect``         selection of atoms that may not be removed, moved or changed
-                    (default ``{constrained: true}``, i.e. ``FixAtoms``)
-``contact_error``   overlap tolerance for new/moved atoms, ``d >= (1 - e)(r_i + r_j)`` (default 0.3)
+==============================================  ================================================================================
+``pattern``                                     labelled atoms, ``bonds``, ``not_bonded``, ``distances`` and ``unique`` (below)
+``actions``                                     list of one-key mappings, applied in order (below)
+``expect``                                      ``bonded`` / ``not_bonded`` label pairs checked on the product graph
+``composition``                                 ``conserve: true`` (canonical move) and/or ``min`` / ``max`` element counts
+``protect``                                     selection of atoms that may not be removed, moved or changed
+                                                (default ``{constrained: true}``, i.e. ``FixAtoms``)
+``contact_error``                               overlap tolerance for new/moved atoms, ``d >= (1 - e)(r_i + r_j)`` (default 0.3)
 ``chemical_potential``, ``substrate_elements``  optional reservoir check with :mod:`gg.reference`
-``max_matches``     enumerate at most this many matches, otherwise sample matches lazily (5000)
-``max_attempts``    number of (match, placement) attempts before giving up (50)
-``repeat``          apply the rule ``n`` (or ``[min, max]``) times in a row (correlated moves)
-==================  =================================================================================
+``max_matches``                                 enumerate at most this many matches, otherwise sample matches lazily (5000)
+``max_attempts``                                number of (match, placement) attempts before giving up (50)
+``repeat``                                      apply the rule ``n`` (or ``[min, max]``) times in a row (correlated moves)
+==============================================  ================================================================================
 
 Pattern
 ^^^^^^^
@@ -132,18 +132,18 @@ any bond or distance relation are matched independently (correlated defects).
 Actions
 ^^^^^^^
 
-=============================================================  ======================================================
-``remove: [A, B]`` / ``{select: S}``                           delete atoms (constraints, tags, ids re-indexed by ASE)
-``replace: {A: Zn}`` / ``{atoms: [A], element: Zn}``           change the element in place (keeps tag, id, metadata)
-``swap: [A, B]`` / ``[[A, B], [C, D]]``                        exchange the positions of two atoms (identity moves)
-``add: {element: O, label: N, to: SITE, tag: -1}``             add an atom at a site (``tag: "@A"`` inherits A's tag)
-``move: {atom: A, to: SITE, carry: [B]}``                      relocate A to a site; ``carry`` moves rigidly with A
-``bond: {atom: A, to: B, length, direction, carry}``           place A at bonding distance from B
-``displace: {atoms: [A], vector: V}``                          translate atoms by a vector specification
-``translate: {select: S, vector: V, include_attached: T}``     rigid translation of a group (collective)
-``rotate: {select: S, axis, angle, center}``                    rigid rotation of a group
-``rattle: {select: S, stdev, axes}``                            independent Gaussian displacements of a group
-=============================================================  ======================================================
+==========================================================  =======================================================
+``remove: [A, B]`` / ``{select: S}``                        delete atoms (constraints, tags, ids re-indexed by ASE)
+``replace: {A: Zn}`` / ``{atoms: [A], element: Zn}``        change the element in place (keeps tag, id, metadata)
+``swap: [A, B]`` / ``[[A, B], [C, D]]``                     exchange the positions of two atoms (identity moves)
+``add: {element: O, label: N, to: SITE, tag: -1}``          add an atom at a site (``tag: "@A"`` inherits A's tag)
+``move: {atom: A, to: SITE, carry: [B]}``                   relocate A to a site; ``carry`` moves rigidly with A
+``bond: {atom: A, to: B, length, direction, carry}``        place A at bonding distance from B
+``displace: {atoms: [A], vector: V}``                       translate atoms by a vector specification
+``translate: {select: S, vector: V, include_attached: T}``  rigid translation of a group (collective)
+``rotate: {select: S, axis, angle, center}``                rigid rotation of a group
+``rattle: {select: S, stdev, axes}``                        independent Gaussian displacements of a group
+==========================================================  =======================================================
 
 Groups are given by labels (``atoms: [A, B]``), a selection (``select:``; may refer to pattern atoms,
 e.g. ``{line: {through: "@X", direction: a}}`` or ``{fragment: {of: "@X", within: adsorbate}}``)
@@ -165,8 +165,8 @@ the first clear one is used. ``length`` defaults to ``bond_scale * (r_cov(A) + r
 Vector specifications: ``[x, y, z]``; ``{random: [dx, dy, dz]}`` (uniform in +-d);
 ``{along: a|b|c|x|y|z|[..], length: [lo, hi]}``; ``{in_plane: max}``.
 
-Sites
-^^^^^
+Site specifications
+^^^^^^^^^^^^^^^^^^^
 
 ``to:`` describes candidate positions:
 
@@ -248,8 +248,8 @@ New building blocks are registered, not subclassed:
     def my_move(element="O"):
         return {"pattern": ..., "actions": ...}
 
-API
----
+Transformation API
+------------------
 
 .. autoclass:: gg.transform.TransformModifier
     :members:
@@ -262,3 +262,49 @@ API
 
 .. automodule:: gg.config
     :members: build_modifiers, apply_modifier, load_config, register_preset
+
+Supported transformations and limitations
+-----------------------------------------
+
+==================================  =============================================================================
+Capability                          How
+==================================  =============================================================================
+Adsorption / desorption             ``add`` / ``remove`` actions, historical ``Add`` / ``Remove`` from YAML
+Dissociation, association           ``dissociate`` / ``associate`` presets (fragments carried and oriented)
+(De)hydrogenation, proton transfer  ``hydrogenate``, ``dehydrogenate``, ``transfer``, ``proton_transfer``
+Vacancies (any depth), filling      ``vacancy``, ``fill_vacancy`` (``vacancy`` sites, no reference lattice)
+Interstitials, Frenkel, Schottky    ``interstitial``, ``frenkel``, ``schottky`` (``void`` sites)
+Migration                           ``vacancy_migration``, ``interstitial_migration``, ``surface_to_subsurface``,
+                                    ``subsurface_to_surface``, ``atom_hop``
+Substitution, antisites, alloying   ``substitution``, ``antisite``, ``exchange``, ``segregation``,
+                                    ``chemical_ordering``, ``dopant_redistribution``, ``composition_change``
+Collective moves                    ``translate`` / ``rotate`` / ``rattle`` actions; ``group_translate``,
+                                    ``group_rotate``, ``fragment_move``, ``row_shift``, ``region_rattle``,
+                                    ``adatom_extraction``, ``adatom_incorporation``, ``island_growth``
+Correlated / multi-atom moves       several labels and actions in one rule, ``repeat``
+==================================  =============================================================================
+
+Known limitations:
+
+* Rules are structure *generators*. They make no statement about energetics, kinetics, charges or
+  oxidation states, and impose no valence rules; the calculator decides. Expected-connectivity checks
+  use the structural connectivity graph, which depends on ``max_bond_ratio``.
+* Pattern matching enumerates up to ``max_matches`` matches (then samples lazily). Patterns with
+  several *unconnected* labels and no distance window grow combinatorially; add ``distances`` windows.
+* Void and vacancy detection rely on a Delaunay tessellation of the host and on a covalent-radius
+  ``fit``; very open or amorphous hosts produce many small voids (raise ``min_clearance``). Vacancy
+  identification compares neighbour shells with existing atoms of the same kind, so a vacancy of a
+  species that has no remaining representative in a similar environment is not recognised.
+* Sublattice completion (outermost-layer vacancies) assumes that the like-atom sublattice repeats
+  locally; strongly reconstructed outermost layers may need ``fill_vacancy`` with explicit sites
+  (``type: custom``).
+* Atom selections by exposure depth use a cone criterion (default 50 degrees for atoms, 75 for void
+  sites); adjust ``cone`` for very open surfaces (e.g. fcc(110)) and use ``direction: radial`` for
+  particles.
+* ``swap`` exchanges positions: tags and per-atom arrays travel with the atoms. Define structural
+  regions geometrically (depth, layers, coordinates) when exchanges are frequent.
+* Persistent ids (``gg_id``) survive within a Python process and ASE relaxations; calculators that
+  re-read structures from files drop them, after which fresh ids are assigned.
+* The historical ``atoms_to_graph`` used by ``Gcbh`` for uniqueness refuses cells in which an atom sees
+  the same neighbour through two periodic images; use cells larger than about twice the largest bond
+  cutoff (e.g. 3x3 CeO2(111) rather than 2x2).

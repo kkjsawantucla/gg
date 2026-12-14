@@ -1,0 +1,38 @@
+# ZnO overlayer on Cu: overlayer reconstruction and collective transformations.
+# Zn may leave the overlayer and alloy into the Cu surface (Zn is then part of the substrate region
+# geometrically, but the overlayer is defined as the fragment bonded to oxygen).
+selections:
+  substrate: {element: [Cu, Zn], not: {coordination: {min: 1, element: O}}}
+  overlayer: {or: [{element: O}, {coordination: {min: 1, element: O}}]}
+  adsorbate: overlayer
+  top_Cu: {and: [{element: Cu}, {surface: substrate}]}
+  mobile: {not: {constrained: true}}
+  interface: {and: [mobile, {distance: {from: overlayer, max: 3.5}}]}
+
+modifiers:
+  overlayer_translate: {preset: group_translate, select: overlayer, max_shift: 1.5}
+  overlayer_rotate:    {preset: group_rotate, select: overlayer, axis: z, angle: 45}
+  overlayer_island:    {preset: fragment_move, select: overlayer, translate: 1.0, angle: 30}
+  Zn_hop:                               # Zn changes its site / coordination within the overlayer
+    preset: atom_hop
+    element: Zn
+    select: overlayer
+    coordination: [1, 2, 3]
+    max_distance: 4.0
+  O_hop:     {preset: atom_hop, element: O, select: overlayer, coordination: [2, 3], max_distance: 3.5}
+  Zn_into_Cu:                           # Zn from the overlayer exchanges with a surface Cu (alloying)
+    preset: exchange
+    element_a: Zn
+    element_b: Cu
+    region_a: overlayer
+    region_b: top_Cu
+    max_distance: 6.0
+  Cu_adatom: {preset: adatom_extraction, element: Cu, within: substrate}
+  Cu_row:    {preset: row_shift, select: top_Cu, direction: a, length: [0.4, 1.2]}
+  shake_interface: {preset: region_rattle, select: interface, stdev: 0.1}
+  cluster_rotate:                       # the historical modifier, driven by the same selection
+    type: ClusterRotate
+    sites: overlayer
+    max_angle: 30
+    rotate_vector: [0, 0, 1]
+    contact_error: 0.25

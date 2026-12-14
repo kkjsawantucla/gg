@@ -44,6 +44,9 @@ the same size (e.g. the empty cubes of fluorite) and works on surfaces and disto
 
 import numpy as np
 from ase.data import chemical_symbols, covalent_radii
+from ase.neighborlist import neighbor_list
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import Delaunay, QhullError, cKDTree
 from gg.selection import Context, mic_vectors
 from gg.transform.placement import radius, register_site_type
@@ -52,12 +55,22 @@ _DEFAULTS = {"merge_tol": 0.6, "shell_tol": 0.2, "max_enclosure": 0.5, "min_clea
              "max_clearance": 3.5, "direction": "z", "cone": 75.0}
 
 
-def _extended(atoms, idx):
+def _extended(atoms, idx, margin=None):
+    """Positions of ``idx`` plus their periodic images; with ``margin`` (Angstrom) only images within
+    that distance of the cell (along periodic directions) are kept."""
     pos = atoms.positions[idx]
     pbc = np.asarray(atoms.pbc, bool)
     shifts = np.array(np.meshgrid(*[[-1, 0, 1] if p else [0] for p in pbc], indexing="ij")).reshape(3, -1).T
     ext = (pos[None, :, :] + (shifts @ atoms.cell.array)[:, None, :]).reshape(-1, 3)
     owner = np.tile(idx, len(shifts))
+    if margin is not None and pbc.any():
+        frac = np.linalg.solve(atoms.cell.array.T, ext.T).T
+        # fractional margin per periodic axis: distance between opposite cell faces
+        inv = np.linalg.inv(atoms.cell.array)
+        heights = 1.0 / np.linalg.norm(inv, axis=0)
+        m = margin / heights
+        keep = np.all((frac[:, pbc] > -m[pbc]) & (frac[:, pbc] < 1 + m[pbc]), axis=1)
+        ext, owner = ext[keep], owner[keep]
     return ext, owner
 
 
@@ -83,7 +96,7 @@ def find_voids(ctx: Context, spec: dict) -> list:
     idx = np.flatnonzero(host)
     if len(idx) < 4:
         return []
-    ext, owner = _extended(atoms, idx)
+    ext, owner = _extended(atoms, idx, margin=2 * opts["max_clearance"] + 2.0)
     try:
         tri = Delaunay(ext)
     except QhullError:
@@ -105,39 +118,43 @@ def find_voids(ctx: Context, spec: dict) -> list:
     d0, _ = tree.query(cen)
     keep = (d0 >= opts["min_clearance"]) & (d0 <= opts["max_clearance"])
     cen, d0 = cen[keep], d0[keep]
-    # merge: greedily keep the point of largest clearance, absorb neighbours within merge_tol
-    order = np.argsort(-d0, kind="stable")
-    taken = np.zeros(len(cen), bool)
-    reps = []
-    ctree = cKDTree(cen) if len(cen) else None
-    for k in order:
-        if taken[k]:
-            continue
-        near = ctree.query_ball_point(cen[k], opts["merge_tol"])
-        taken[near] = True
-        reps.append(k)
+    # merge circumcentres closer than merge_tol (connected clusters); keep each cluster's point of
+    # largest clearance (an octahedral hole = 4 tetrahedra sharing a circumcentre)
+    if len(cen) == 0:
+        return []
+    pairs = cKDTree(cen).query_pairs(opts["merge_tol"], output_type="ndarray")
+    mat = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(cen), len(cen))) \
+        if len(pairs) else coo_matrix((len(cen), len(cen)))
+    _, label = connected_components(mat, directed=False)
+    order = np.lexsort((np.arange(len(cen)), -d0, label))  # per cluster: largest clearance first
+    first = np.ones(len(order), bool)
+    first[1:] = label[order][1:] != label[order][:-1]
+    reps = list(np.sort(order[first]))
     radii = covalent_radii[atoms.numbers]
-    voids = []
+    if not reps:
+        return []
+    reps = np.array(reps)
+    pts, dd = cen[reps], d0[reps]
+    if opts["direction"] == "radial":
+        out = pts - atoms.positions[idx].mean(axis=0)
+        out /= np.maximum(np.linalg.norm(out, axis=1), 1e-9)[:, None]
+    else:
+        axis = np.zeros(3)
+        axis[{"x": 0, "y": 1, "z": 2}[opts["direction"].lstrip("+-")]] = -1.0 if opts["direction"].startswith("-") else 1.0
+        out = np.tile(axis, (len(pts), 1))
+    shells = tree.query_ball_point(pts, dd * (1 + opts["shell_tol"]))
+    reach = tree.query_ball_point(pts, 1.75 * (dd + float(np.max(radii[idx]))))
     cos_cone = np.cos(np.radians(opts["cone"]))
-    for k in reps:
-        p, d = cen[k], d0[k]
-        members_ext = tree.query_ball_point(p, d * (1 + opts["shell_tol"]))
-        members = sorted(set(int(owner[m]) for m in members_ext))
+    voids = []
+    for k, (p, d) in enumerate(zip(pts, dd)):
+        members_ext = shells[k]
         centroid = ext[members_ext].mean(axis=0)
-        enclosure = float(np.linalg.norm(centroid - p) / d)
-        # exposure of the void: a host atom within reach inside the outward cone covers it
-        if opts["direction"] == "radial":
-            out = p - atoms.positions[idx].mean(axis=0)
-            out = out / max(np.linalg.norm(out), 1e-9)
-        else:
-            out = np.zeros(3)
-            out[{"x": 0, "y": 1, "z": 2}[opts["direction"].lstrip("+-")]] = -1.0 if opts["direction"].startswith("-") else 1.0
-        reach = tree.query_ball_point(p, 1.75 * (d + float(np.max(radii[idx]))))
-        vec = ext[reach] - p
+        vec = ext[reach[k]] - p
         nv = np.linalg.norm(vec, axis=1)
-        covered = np.any((vec @ out) >= cos_cone * np.maximum(nv, 1e-9))
+        covered = np.any((vec @ out[k]) >= cos_cone * np.maximum(nv, 1e-9))
         voids.append({"position": p, "clearance": float(d), "coordination": len(members_ext),
-                      "members": members, "enclosure": enclosure, "exposed": not covered})
+                      "members": sorted(set(int(owner[m]) for m in members_ext)),
+                      "enclosure": float(np.linalg.norm(centroid - p) / d), "exposed": not covered})
     return voids
 
 
@@ -230,6 +247,9 @@ def void_sites(ctx: Context, spec: dict, element=None, ignore=(), labels=None) -
     return _sites(ctx, spec, element, ignore)
 
 
+
+
+
 def completion_candidates(ctx: Context, like, ignore=(), shell: float = 1.15, occupied: float = 0.6) -> list:
     """Sublattice completion: ``p_i + v`` for every atom ``i`` of selection ``like`` and every vector
     ``v`` from ``i`` to another ``like`` atom within ``shell`` x the shortest like-like distance,
@@ -238,42 +258,37 @@ def completion_candidates(ctx: Context, like, ignore=(), shell: float = 1.15, oc
     spec = {"element": like} if isinstance(like, str) and like in chemical_symbols else like
     keep = np.ones(ctx.n, bool)
     keep[list(ignore)] = False
-    idx = [i for i in ctx.indices(spec) if keep[i]]
+    idx = np.array([i for i in ctx.indices(spec) if keep[i]], int)
     if len(idx) < 2:
         return []
-    d = ctx.distances[np.ix_(idx, idx)].copy()
-    np.fill_diagonal(d, np.inf)
-    dmin = d.min()
-    if not np.isfinite(dmin):
+    sub = ctx.atoms[idx]
+    i, vec, dist = neighbor_list("iDd", sub, float(ctx.distances[np.ix_(idx, idx)][~np.eye(len(idx), dtype=bool)].min()) * shell + 1e-6)
+    if len(i) == 0:
         return []
-    pos = ctx.atoms.positions
-    others = pos[keep]
+    dmin = dist.min()
+    cands = sub.positions[i] - vec  # the image of each neighbour through atom i
     # a vacancy lies inside the host's extent along non-periodic directions (no lattice extrapolation
     # into the vacuum: that would be an adsorption site, not a vacancy)
-    lo, hi = others.min(axis=0) - 0.25, others.max(axis=0) + 0.25
+    others = ctx.atoms.positions[keep]
     open_axes = ~np.asarray(ctx.atoms.pbc, bool)
-    cands = []
-    for a, i in enumerate(idx):
-        nbs = [idx[b] for b in np.flatnonzero(d[a] <= shell * dmin)]
-        if not nbs:
-            continue
-        vec = mic_vectors(ctx.atoms, pos[i], pos[nbs])
-        for v in vec:
-            p = pos[i] - v  # the image of neighbour k through i
-            if np.any((p[open_axes] < lo[open_axes]) | (p[open_axes] > hi[open_axes])):
-                continue
-            if np.linalg.norm(mic_vectors(ctx.atoms, p, others), axis=1).min() > occupied * dmin:
-                cands.append(p)
-    out = []
-    groups = []  # cluster candidates closer than dmin / 2 (distorted lattices) and average them
+    lo, hi = others.min(axis=0) - 0.25, others.max(axis=0) + 0.25
+    inside = ~np.any((cands[:, open_axes] < lo[open_axes]) | (cands[:, open_axes] > hi[open_axes]), axis=1)
+    cands = cands[inside]
+    if len(cands) == 0:
+        return []
+    ext, _ = _extended(ctx.atoms, np.flatnonzero(keep))
+    free = cKDTree(ext).query(cands)[0] > occupied * dmin
+    cands = cands[free]
+    groups, heads = [], []  # cluster candidates closer than dmin / 2 (distorted lattices), average them
     for p in cands:
-        for g in groups:
-            v = mic_vectors(ctx.atoms, g[0], [p])[0]
-            if np.linalg.norm(v) < 0.5 * dmin:
-                g.append(g[0] + v)
-                break
-        else:
-            groups.append([p])
+        if heads:
+            v = mic_vectors(ctx.atoms, p, np.array(heads))
+            k = int(np.argmin(np.einsum("ij,ij->i", v, v)))
+            if np.linalg.norm(v[k]) < 0.5 * dmin:
+                groups[k].append(heads[k] - v[k])
+                continue
+        groups.append([p])
+        heads.append(p)
     return [np.mean(g, axis=0) for g in groups]
 
 
@@ -300,8 +315,11 @@ def vacancy_sites(ctx: Context, spec: dict, element=None, ignore=(), labels=None
         pos = [p for p in completion_candidates(ctx, spec["like"], ignore)
                if element is None or _fits(ctx, p, element, spec["fit"], ignore)]
     for p in voids:
-        if all(np.linalg.norm(mic_vectors(ctx.atoms, p, [q])[0]) > spec["merge_tol"] for q in pos):
+        if not pos or np.linalg.norm(mic_vectors(ctx.atoms, p, np.array(pos)), axis=1).min() > spec["merge_tol"]:
             pos.append(p)
     pos = like_filter(ctx, pos, spec["like"], ignore, spec.get("like_scale", 1.25), spec.get("like_tol", 1),
                       spec.get("like_dist_tol", 0.2))
     return pos
+
+
+

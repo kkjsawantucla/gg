@@ -1,0 +1,9 @@
+temp: 1000
+seed: 13
+fmax: 0.1
+stop_opt: 200
+stop_steps: 1000
+max_bond_ratio: 1.2
+chemical_potential: {Au: -0.5, Pt: -0.8}
+substrate_elements: [Cu]
+modifiers: transformations.yaml

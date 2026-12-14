@@ -1,0 +1,8 @@
+temp: 1000
+seed: 7
+fmax: 0.3
+stop_opt: 60
+stop_steps: 1000
+max_bond_ratio: 1.2
+chemical_potential: {O: -1.0, Ce: -1.0, Zr: -1.0}   # toy values for the toy calculator
+modifiers: transformations.yaml

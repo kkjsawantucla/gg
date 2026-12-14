@@ -1,0 +1,36 @@
+# Hydroxylated silica on alumina: proton transfer and hydroxyl rearrangement.
+# H atoms are the mobile species; O atoms belong to the oxide or to adsorbed water.
+selections:
+  substrate: {not: {element: H}}
+  adsorbate: {element: H}
+  hydroxyl_O: {and: [{element: O}, {coordination: {min: 1, element: H}}]}
+  water_O: {and: [{element: O}, {coordination: {min: 2, element: H}}]}
+
+modifiers:
+  proton_transfer:              # O-H ... O  ->  O ... H-O  (donor-acceptor distance <= 3.2 A)
+    preset: proton_transfer
+    donor: O
+    acceptor: O
+    max_distance: 3.2
+  long_proton_hop:              # longer-range H relocation onto a non-protonated O
+    preset: transfer
+    element: H
+    donor: O
+    acceptor: O
+    select: {coordination: {max: 2, element: [Si, Al]}}
+    max_distance: 5.0
+  hydroxyl_reorientation:       # rotate an O-H about its oxygen (H keeps its O, new direction)
+    rule:
+      pattern: {atoms: {O: hydroxyl_O, H: H}, bonds: [[O, H]]}
+      actions: [{bond: {atom: H, to: O, direction: any}}]
+      expect: {bonded: [[O, H]]}
+      composition: {conserve: true}
+  water_dissociation:           # H2O on Al -> OH + H on a neighbouring oxide O
+    preset: transfer
+    element: H
+    donor: water_O
+    acceptor: O
+    max_distance: 3.5
+  dehydroxylation:              # grand canonical: remove one H (e.g. with an H2 / H2O reservoir)
+    preset: vacancy
+    element: H

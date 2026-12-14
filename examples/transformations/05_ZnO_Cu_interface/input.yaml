@@ -1,0 +1,8 @@
+temp: 550
+seed: 11
+fmax: 0.3
+stop_opt: 30
+stop_steps: 1000
+max_bond_ratio: 1.2
+chemical_potential: {Cu: -1.0, ZnO: -2.0, O: -1.0}   # toy values for the bookkeeping calculator
+modifiers: transformations.yaml

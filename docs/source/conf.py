@@ -15,6 +15,7 @@ extensions = [
     'sphinx.ext.viewcode',
     'sphinx.ext.autodoc',
     'sphinx.ext.autosectionlabel',
+    'sphinx.ext.napoleon',  # Google-style docstrings (Args:, Returns:)
 ]
 
 todo_include_todos = True

@@ -14,12 +14,12 @@ atoms must also satisfy) and ``extra`` (a dict merged into the rule, e.g. ``comp
 Site types
 ----------
 
-=================  ==================================================================================
-``adsorption``     top / bridge / hollow sites from cliques of surface atoms (:doc:`transformations`)
-``custom``         user-defined Cartesian or fractional positions
-``void``           interstitial voids from a periodic Delaunay tessellation of the ``host`` atoms
-``vacancy``        empty lattice sites (voids + sublattice completion, filtered by neighbour shell)
-=================  ==================================================================================
+==============  ==================================================================================
+``adsorption``  top / bridge / hollow sites from cliques of surface atoms (:doc:`transformations`)
+``custom``      user-defined Cartesian or fractional positions
+``void``        interstitial voids from a periodic Delaunay tessellation of the ``host`` atoms
+``vacancy``     empty lattice sites (voids + sublattice completion, filtered by neighbour shell)
+==============  ==================================================================================
 
 Voids are circumcentres of Delaunay tetrahedra of the host atoms (periodic images included), merged
 within ``merge_tol``; for each void gg records the clearance (distance to the nearest host atom), the
@@ -52,23 +52,23 @@ would be an adsorption site, not a vacancy).
 Defects
 -------
 
-=========================  ===================================================  ===============================
-Preset                     Parameters                                           Composition
-=========================  ===================================================  ===============================
-``vacancy``                ``element``, ``select``                              grand canonical (-1 atom)
-``fill_vacancy``           ``element``, ``host``, ``within``, ``like``          grand canonical (+1 atom)
-``interstitial``           ``element``, ``kind``, ``host``, ``within``,          grand canonical (+1 atom)
-                           ``exposed`` (default false), ``coordination``
-``substitution``           ``element``, ``new_element``, ``select``             grand canonical (exchange)
-``antisite``               ``element_a``, ``element_b``, ``select``,            conserved
-                           ``bonded``, ``max_distance``
-``vacancy_migration``      ``element``, ``select``, ``max_distance``, ``host``   conserved
+===============================================================================  ===================================================  ===============================
+Preset                                                                           Parameters                                           Composition
+===============================================================================  ===================================================  ===============================
+``vacancy``                                                                      ``element``, ``select``                              grand canonical (-1 atom)
+``fill_vacancy``                                                                 ``element``, ``host``, ``within``, ``like``          grand canonical (+1 atom)
+``interstitial``                                                                 ``element``, ``kind``, ``host``, ``within``,         grand canonical (+1 atom)
+                                                                                 ``exposed`` (default false), ``coordination``
+``substitution``                                                                 ``element``, ``new_element``, ``select``             grand canonical (exchange)
+``antisite``                                                                     ``element_a``, ``element_b``, ``select``,            conserved
+                                                                                 ``bonded``, ``max_distance``
+``vacancy_migration``                                                            ``element``, ``select``, ``max_distance``, ``host``  conserved
 ``interstitial_migration`` ``element``, ``select``, ``kind``, ``max_distance``,  conserved
-                           ``within``, ``exposed``
-``frenkel``                ``element``, ``select``, ``kind``, ``max_distance``   conserved
-``schottky``               ``cation``, ``anion``, ``n_cations``, ``n_anions``,   grand canonical (stoichiometric
-                           ``bonded``, ``max_distance``                         unit removed)
-=========================  ===================================================  ===============================
+                                                                                 ``within``, ``exposed``
+``frenkel``                                                                      ``element``, ``select``, ``kind``, ``max_distance``  conserved
+``schottky``                                                                     ``cation``, ``anion``, ``n_cations``, ``n_anions``,  grand canonical (stoichiometric
+                                                                                 ``bonded``, ``max_distance``                         unit removed)
+===============================================================================  ===================================================  ===============================
 
 Interstitial *removal* is ``vacancy`` with a ``select`` that identifies interstitial atoms (e.g.
 ``{and: [{element: O}, {coordination: {min: 5}}]}`` or atoms that are not exposed).
@@ -92,21 +92,21 @@ Example (CeO2 / TiO2):
 Molecules: dissociation, association, proton transfer
 -----------------------------------------------------
 
-=====================  ==========================================================  ==========================
-Preset                 Parameters                                                  Checks
-=====================  ==========================================================  ==========================
-``dissociate``         ``bond: [A, B]``, ``select``, ``select_moving``,             A-B broken, composition
-                       ``max_distance`` (4.0), ``min_distance``, ``surface``,
-                       ``fragment`` (true)
-``associate``          ``pair: [A, B]``, ``select``, ``select_moving``,             A-B formed, composition
-                       ``max_distance`` (4.0), ``fragment``, ``direction``
-``hydrogenate``        ``acceptor``, ``select``, ``select_hydrogen``,               acceptor-H formed
-                       ``max_distance``
-``dehydrogenate``      ``donor``, ``select``, ``max_distance``                      donor-H broken
-``transfer``           ``element``, ``donor``, ``acceptor``, ``max_distance``       acceptor-X formed,
-                       (donor-acceptor), ``direction`` (``toward:@D``)             donor-X broken
-``proton_transfer``    ``donor`` (O), ``acceptor`` (O), ``max_distance`` (3.2)      as ``transfer`` with H
-=====================  ==========================================================  ==========================
+===================  =======================================================  =======================
+Preset               Parameters                                               Checks
+===================  =======================================================  =======================
+``dissociate``       ``bond: [A, B]``, ``select``, ``select_moving``,         A-B broken, composition
+                     ``max_distance`` (4.0), ``min_distance``, ``surface``,
+                     ``fragment`` (true)
+``associate``        ``pair: [A, B]``, ``select``, ``select_moving``,         A-B formed, composition
+                     ``max_distance`` (4.0), ``fragment``, ``direction``
+``hydrogenate``      ``acceptor``, ``select``, ``select_hydrogen``,           acceptor-H formed
+                     ``max_distance``
+``dehydrogenate``    ``donor``, ``select``, ``max_distance``                  donor-H broken
+``transfer``         ``element``, ``donor``, ``acceptor``, ``max_distance``   acceptor-X formed,
+                     (donor-acceptor), ``direction`` (``toward:@D``)          donor-X broken
+``proton_transfer``  ``donor`` (O), ``acceptor`` (O), ``max_distance`` (3.2)  as ``transfer`` with H
+===================  =======================================================  =======================
 
 Typical uses (``select: adsorbate`` keeps substrate atoms out of the pattern):
 
@@ -128,24 +128,24 @@ once) are ordinary rules with several actions, e.g. ``[{move: ...}, {bond: ...}]
 Alloys, segregation and subsurface species
 ------------------------------------------
 
-==========================  ===========================================================  ======================
-Preset                      Parameters                                                   Composition
-==========================  ===========================================================  ======================
-``exchange``                ``element_a``, ``element_b``, ``region_a``, ``region_b``,     conserved
+==========================  =============================================================  ===============
+Preset                      Parameters                                                     Composition
+==========================  =============================================================  ===============
+``exchange``                ``element_a``, ``element_b``, ``region_a``, ``region_b``,      conserved
                             ``bonded``, ``max_distance``, ``min_distance``, ``pairs``,
                             ``both_directions``
-``segregation``             ``element``, ``host``, ``within`` (substrate),               conserved
+``segregation``             ``element``, ``host``, ``within`` (substrate),                 conserved
                             ``depth: [1, 2]`` (surface-subsurface) or
                             ``[1, {min: 3}]`` (surface-bulk), ``bonded``
 ``chemical_ordering``       ``elements``, ``select``, ``bonded`` (true), ``max_distance``  conserved
-``dopant_redistribution``   ``dopant``, ``host``, ``select``, ``min_distance``,           conserved
+``dopant_redistribution``   ``dopant``, ``host``, ``select``, ``min_distance``,            conserved
                             ``max_distance``
-``composition_change``      ``elements``, ``select``                                     grand canonical
-``surface_to_subsurface``   ``element``, ``select``, ``kind``, ``host``,                  conserved
+``composition_change``      ``elements``, ``select``                                       grand canonical
+``surface_to_subsurface``   ``element``, ``select``, ``kind``, ``host``,                   conserved
                             ``max_distance``, ``within``
-``subsurface_to_surface``   ``element``, ``select``, ``max_distance``, ``surface``        conserved
-``interstitial_migration``  see Defects (interstitial diffusion, any depth)              conserved
-==========================  ===========================================================  ======================
+``subsurface_to_surface``   ``element``, ``select``, ``max_distance``, ``surface``         conserved
+``interstitial_migration``  see Defects (interstitial diffusion, any depth)                conserved
+==========================  =============================================================  ===============
 
 Mobile species and mobile regions are configured independently: ``region_a`` / ``region_b`` /
 ``select`` restrict *where* atoms may move (layers, exposure depth, coordinates, distance to a
@@ -176,24 +176,24 @@ Collective transformations and reconstructions
 Collective moves are a handful of geometric operations (``translate``, ``rotate``, ``rattle``,
 ``move``) applied to *selections*, not one modifier per reconstruction type.
 
-==========================  =============================================================================
-Preset                      What it does
-==========================  =============================================================================
-``group_translate``         rigid shift of a region (``select``; ``vector`` or in-plane ``max_shift``),
-                            optionally with ``include_attached`` atoms: surface-layer translation,
-                            oxide overlayer or supported-cluster translation
-``group_rotate``            rigid rotation of a region (``axis``, ``angle``, ``center``)
-``fragment_move``           pick one connected fragment of ``select`` (cluster, island, molecule),
-                            translate (``translate``) and rotate (``angle``) it
-``region_rattle``           collective rattling of a region (``stdev``, ``axes``)
-``row_shift``               shift one atomic row (through a random atom, along ``direction``, ``width``)
-``atom_hop``                move one atom to a nearby adsorption site (step-edge rearrangement,
-                            coordination changes via the site ``coordination``)
-``adatom_extraction``       lift an exposed substrate atom onto a neighbouring site (adatom + vacancy)
-``adatom_incorporation``    move an adatom into a nearby empty lattice site of its element
-``island_growth``           move an atom next to another one of the same kind (island formation)
-``vacancy_migration``       (Defects) also rearranges vacancy clusters
-==========================  =============================================================================
+========================  ============================================================================
+Preset                    What it does
+========================  ============================================================================
+``group_translate``       rigid shift of a region (``select``; ``vector`` or in-plane ``max_shift``),
+                          optionally with ``include_attached`` atoms: surface-layer translation,
+                          oxide overlayer or supported-cluster translation
+``group_rotate``          rigid rotation of a region (``axis``, ``angle``, ``center``)
+``fragment_move``         pick one connected fragment of ``select`` (cluster, island, molecule),
+                          translate (``translate``) and rotate (``angle``) it
+``region_rattle``         collective rattling of a region (``stdev``, ``axes``)
+``row_shift``             shift one atomic row (through a random atom, along ``direction``, ``width``)
+``atom_hop``              move one atom to a nearby adsorption site (step-edge rearrangement,
+                          coordination changes via the site ``coordination``)
+``adatom_extraction``     lift an exposed substrate atom onto a neighbouring site (adatom + vacancy)
+``adatom_incorporation``  move an adatom into a nearby empty lattice site of its element
+``island_growth``         move an atom next to another one of the same kind (island formation)
+``vacancy_migration``     (Defects) also rearranges vacancy clusters
+========================  ============================================================================
 
 The historical ``ClusterRotate`` / ``ClusterTranslate`` modifiers remain available from YAML
 (``type: ClusterRotate``, ``sites: <selection>``) and are still the right choice when their contact

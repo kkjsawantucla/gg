@@ -185,13 +185,26 @@ def custom_sites(ctx: Context, spec: dict, element=None, ignore=(), labels=None)
     return list(pos)
 
 
-def generate_sites(ctx: Context, spec: dict, element, ignore=(), contact_error: float = 0.3) -> list:
+def generate_sites(ctx: Context, spec: dict, element, ignore=(), contact_error: float = 0.3,
+                   cache: Optional[dict] = None) -> list:
     """All valid positions for ``element`` described by ``spec`` (filtered by ``near``/``far``
-    windows around pattern atoms and by clearance); deterministic order."""
+    windows around pattern atoms and by clearance); deterministic order.
+
+    Site types whose function has ``uses_ignore = False`` (voids, vacancies) are generated from the
+    full structure (the moving atoms still define the lattice) and the moving atoms are only ignored
+    in the clearance test; their raw positions are then reusable across moving atoms (``cache``)."""
     kind = spec.get("type", "adsorption")
     if kind not in SITE_TYPES:
         raise ValueError(f"Unknown site type '{kind}'. Known: {sorted(SITE_TYPES)}")
-    positions = SITE_TYPES[kind](ctx, spec, element, ignore, ctx.labels)
+    fn = SITE_TYPES[kind]
+    raw_ignore = tuple(sorted(ignore)) if getattr(fn, "uses_ignore", True) else ()
+    key = (id(spec), str(element), raw_ignore)
+    if cache is not None and key in cache:
+        positions = list(cache[key])
+    else:
+        positions = fn(ctx, spec, element, raw_ignore, ctx.labels)
+        if cache is not None:
+            cache[key] = list(positions)
     for key, inside in (("near", True), ("far", False)):
         if key not in spec:
             continue
@@ -199,15 +212,12 @@ def generate_sites(ctx: Context, spec: dict, element, ignore=(), contact_error: 
         for win in windows:
             ref = ctx.indices(win["atom"] if str(win["atom"]).startswith("@") or isinstance(win["atom"], dict)
                               else "@" + win["atom"])
-            if len(ref) == 0:
+            if len(ref) == 0 or not positions:
                 return []
-            keep = []
-            for p in positions:
-                d = np.linalg.norm(mic_vectors(ctx.atoms, p, ctx.atoms.positions[ref]), axis=1).min()
-                lo, hi = win.get("min", 0.0) or 0.0, win.get("max", np.inf)
-                if (lo <= d <= hi) == inside:
-                    keep.append(p)
-            positions = keep
+            lo, hi = win.get("min", 0.0) or 0.0, win.get("max", np.inf)
+            d = np.array([np.linalg.norm(mic_vectors(ctx.atoms, p, ctx.atoms.positions[ref]), axis=1).min()
+                          for p in positions])
+            positions = [p for p, dd in zip(positions, d) if (lo <= dd <= hi) == inside]
     min_d = float(spec.get("min_distance", 0.0))
     ce = float(spec.get("contact_error", contact_error))
     return [p for p in positions if clearance_ok(ctx, p, element, ignore, ce, min_d)]

@@ -1,0 +1,24 @@
+# CeO2(111): oxygen vacancies, vacancy filling, vacancy migration, interstitials, Frenkel and
+# Schottky defects. Vacancy sites are found without a reference lattice (see the docs).
+selections:
+  substrate: all
+  mobile: {not: {constrained: true}}
+  top_O: {and: [{element: O}, {surface: all}]}
+
+modifiers:
+  O_vacancy:     {preset: vacancy, element: O, select: {and: [mobile, top_O]}}
+  O_subsurface_vacancy:
+    preset: vacancy
+    element: O
+    select: {and: [mobile, {element: O}, {depth: {value: 2, within: all}}]}
+  O_fill:        {preset: fill_vacancy, element: O, host: all}
+  O_vacancy_hop: {preset: vacancy_migration, element: O, select: mobile, host: all}
+  O_interstitial:                       # O in the empty fluorite cubes below the surface
+    preset: interstitial
+    element: O
+    host: all
+    coordination: [12, 13, 14]
+    exposed: false
+  O_frenkel:     {preset: frenkel, element: O, select: mobile, host: all, exposed: false}
+  CeO2_schottky: {preset: schottky, cation: Ce, anion: O, select: mobile}
+  Ce_to_Zr:      {preset: substitution, element: Ce, new_element: Zr, select: {and: [mobile, {surface: all}]}}
