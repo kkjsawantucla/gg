@@ -30,6 +30,13 @@ modifiers themselves, so the same graph modifiers can be reused by any search st
      - Thompson sampling with a discrete context (adsorbate-count bucket, stagnation flag); posteriors are shrunk
        towards the modifier's context-free statistics.
 
+   * - ``exp3`` (experimental)
+     - EXP3 (exponential weights on importance-weighted rewards, exploration rate ``gamma``): valid for non-stationary
+       / adversarial rewards, at the price of slower learning.
+   * - ``novelty_eps`` (experimental)
+     - Epsilon-greedy toward the modifier whose proposals have the highest (discounted) mean *novelty*; needs ``geometry``.
+       A selector driven by novelty alone, as opposed to a reward that contains a novelty term.
+
 Reward
 ------
 For the learning policies the reward of a proposal that was relaxed is a weighted sum (default 0.5 / 0.25 / 0.25; an optional

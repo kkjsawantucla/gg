@@ -16,6 +16,7 @@ state is known by exact enumeration of all 2^18 occupations (``lattice_reference
 Remove O, hop of one O (Translate), small and large Rattle.
 
 Usage:  python benchmarks/policies.py run --seeds 20 --budget 3000 --out benchmarks/results/policies_raw.jsonl
+        python benchmarks/policies.py run --system lattice4 ...   # 4x4 variant, 32 hollows, reference by lattice_reference_large.py
         python benchmarks/policies.py run --system lattice --seeds 20 --out benchmarks/results/lattice_raw.jsonl
 """
 import os
@@ -94,12 +95,12 @@ LATTICE_BASE = {"temp": 500, "fmax": 0.05, "stop_opt": 150, "stop_steps": 10**9,
                 "substrate_elements": ["Cu"], "chemical_potential": {"O": LATTICE_MU}}
 
 
-def build_lattice(config, seed):
+def build_lattice(config, seed, n=3):
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import lattice_gas as L
     import yaml
-    s = L.slab()
+    s = L.slab(n)
     with open("input.yaml", "w") as f:
         yaml.safe_dump({**LATTICE_BASE, **config, "seed": seed}, f)
     bh = Gcbh(s, logfile=None, config_file="input.yaml")
@@ -114,8 +115,8 @@ def build_lattice(config, seed):
 
 
 def build(config, seed, system="emt"):
-    if system == "lattice":
-        return build_lattice(config, seed)
+    if system in ("lattice", "lattice4"):
+        return build_lattice(config, seed, 4 if system == "lattice4" else 3)
     s = fcc111("Cu", (3, 3, 2), vacuum=5.0)
     s.set_constraint(FixAtoms([a.index for a in s if a.tag == 2]))
     s.calc = EMT()
@@ -175,7 +176,7 @@ if __name__ == "__main__":
     ap.add_argument("--seed-start", type=int, default=0)
     ap.add_argument("--budget", type=int, default=3000)
     ap.add_argument("--configs", default=",".join(CONFIGS))
-    ap.add_argument("--system", choices=["emt", "lattice"], default="emt")
+    ap.add_argument("--system", choices=["emt", "lattice", "lattice4"], default="emt")
     ap.add_argument("--out", default="benchmarks/results/policies_raw.jsonl")
     ap.add_argument("--procs", type=int, default=4)
     a = ap.parse_args()
