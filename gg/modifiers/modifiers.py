@@ -1,6 +1,5 @@
 """Import Modules for basic functioning"""
 
-import random
 from typing import Iterable, Optional, Union
 from itertools import product
 import numpy as np
@@ -26,11 +25,31 @@ class ParentModifier:
     """Parent bare bones modifier which serves as the basis for other modifiers
     Args:
         weight (float): Modifier Weight
+        seed (int, optional): Give this modifier its own private random stream. If ``None``
+        the modifier draws from ``self.rng`` which ``Gcbh.add_modifier`` replaces by the
+        search-wide generator (one seeded stream => reproducible and restartable runs).
+
+    Class attribute ``graph_filter``: whether ``Gcbh`` may discard a proposal *before relaxation*
+    because its graph was already visited. Purely geometric moves (``Rattle``, ``Translate``)
+    keep the bond graph by construction, so for them the filter would reject every proposal.
     """
 
-    def __init__(self, weight: float):
+    graph_filter = True
+
+    def __init__(self, weight: float, seed: Optional[int] = None):
         self.og_weight = weight
         self.weight = weight
+        self.seed = seed
+        self.rng = np.random.default_rng(seed)
+
+    def set_rng(self, rng: np.random.Generator):
+        """Use ``rng`` unless this modifier was given its own ``seed``."""
+        if self.seed is None:
+            self.rng = rng
+
+    def _choice(self, items):
+        """Uniformly pick one element of a non-empty sequence using ``self.rng``."""
+        return items[int(self.rng.integers(len(items)))]
 
     @property
     def atoms(self):
@@ -115,6 +134,16 @@ class ModifierAdder(ParentModifier):
         self.unique_method = unique_method
         self.unique_depth = unique_depth
 
+    @property
+    def graph_filter(self):
+        """A composite changes topology if any of its parts can."""
+        return any(getattr(m, "graph_filter", True) for m in self.modifier_instances)
+
+    def set_rng(self, rng: np.random.Generator):
+        super().set_rng(rng)
+        for instance in self.modifier_instances:
+            instance.set_rng(self.rng)
+
     def get_modified_atoms(self, atoms: Atoms) -> Atoms:
         """
         Returns:
@@ -158,7 +187,12 @@ class ModifierAdder(ParentModifier):
 
 
 class Rattle(ParentModifier):
-    """Modifier that rattles the atoms with some stdev"""
+    """Modifier that rattles the atoms with some stdev (Angstrom).
+
+    Only the atoms selected by ``surface_sites`` move and atom constraints are respected.
+    """
+
+    graph_filter = False
 
     def __init__(
         self,
@@ -169,8 +203,7 @@ class Rattle(ParentModifier):
     ):
         self.ss = surface_sites
         self.stdev = stdev
-        self.seed = seed
-        super().__init__(weight)
+        super().__init__(weight, seed)
 
     def get_modified_atoms(self, atoms: Atoms) -> Atoms:
         """
@@ -178,22 +211,23 @@ class Rattle(ParentModifier):
             ase.Atoms:
         """
         self.atoms = atoms
-        df_ind = self.ss.get_sites(self.atoms)
-        if self.seed:
-            np.random.seed(self.seed)
+        df_ind = list(self.ss.get_sites(self.atoms))
+        if not df_ind:
+            raise NoReasonableStructureFound("No sites to rattle")
 
-        for index in df_ind:
-            displacement = np.random.normal(0, self.stdev, 3)
-            self.atoms.positions[index] += displacement
+        positions = self.atoms.get_positions()
+        positions[df_ind] += self.rng.normal(0, self.stdev, (len(df_ind), 3))
+        self.atoms.set_positions(positions)  # applies constraints (e.g. FixAtoms)
 
         if check_contact(self.atoms, error=self.ss.contact_error):
             raise NoReasonableStructureFound("Atoms Touching")
-        else:
-            return self.atoms
+        return self.atoms
 
 
 class Translate(ParentModifier):
-    """Modifier that adds an monodentate adsorbate"""
+    """Modifier that rigidly translates the selected atoms (or one random atom of them)."""
+
+    graph_filter = False
 
     def __init__(
         self,
@@ -207,40 +241,45 @@ class Translate(ParentModifier):
     ):
         """
         Args:
-
+            surface_sites (gg.Sites): Class that figures out surface sites.
+            translate (tuple[bool]): Directions (x, y, z) in which atoms may move.
+            max_translate (tuple[float]): Maximum displacement (Angstrom) per direction;
+            the displacement is drawn uniformly from [-max, max].
+            surf_sym (list[str], optional): Only move atoms with these symbols.
+            pick_random (bool): Move a single random atom instead of all selected atoms.
+            seed (int, optional): Private random stream (see ``ParentModifier``).
+            weight (float): weight for gcbh.
         """
-        super().__init__(weight)
+        super().__init__(weight, seed)
         self.ss = surface_sites
         self.translate = translate
         self.max_translate = max_translate
         self.surf_sym = surf_sym
         self.ran = pick_random
-        self.seed = seed
 
     def get_modified_atoms(self, atoms: Atoms) -> Atoms:
         self.atoms = atoms
-        df_ind = self.ss.get_sites(self.atoms)
+        index = list(self.ss.get_sites(self.atoms))
         if self.surf_sym:
-            index = [ind for ind in df_ind if self.atoms[ind].symbol in self.surf_sym]
-        else:
-            index = df_ind
-        if self.seed:
-            np.random.seed(self.seed)
+            index = [i for i in index if self.atoms[i].symbol in self.surf_sym]
+        if not index:
+            raise NoReasonableStructureFound("No atoms to translate")
         if self.ran:
-            index = [np.random.choice]
+            index = [self._choice(index)]
 
-        disp = [
-            np.random.uniform(-max_val, max_val) if truth else 0
-            for truth, max_val in zip(self.translate, self.max_translate)
-        ]
-
-        for i in index:
-            self.atoms[i].position += disp
+        disp = np.array(
+            [
+                self.rng.uniform(-max_val, max_val) if truth else 0.0
+                for truth, max_val in zip(self.translate, self.max_translate)
+            ]
+        )
+        positions = self.atoms.get_positions()
+        positions[index] += disp
+        self.atoms.set_positions(positions)  # applies constraints (e.g. FixAtoms)
 
         if check_contact(self.atoms, error=self.ss.contact_error):
             raise NoReasonableStructureFound("Atoms Touching")
-        else:
-            return self.atoms
+        return self.atoms
 
 
 class Remove(
@@ -396,7 +435,7 @@ class Remove(
             else:
                 return movie
         else:
-            random_remove = random.sample(ind_to_remove_list, 1)[0]
+            random_remove = self._choice(ind_to_remove_list)
             del self.atoms[random_remove]
             return self.atoms
 
@@ -483,7 +522,11 @@ class Swap(
             df_ind = self.ss.get_sites(self.atoms)
 
             # Randomly select two elements to swap
-            random_elem = random.sample(self.swap_sym, 2)
+            symbols = list(dict.fromkeys(self.swap_sym))
+            if len(symbols) < 2:
+                raise NoReasonableStructureFound("Swap needs two different symbols")
+            first, second = self.rng.choice(len(symbols), 2, replace=False)
+            random_elem = [symbols[first], symbols[second]]
 
             ind_1 = []
             ind_2 = []
@@ -495,6 +538,8 @@ class Swap(
                         ind_2.append(atom.index)
                     else:
                         continue
+        if random_elem[0] == random_elem[1]:
+            raise NoReasonableStructureFound("Swapping identical elements changes nothing")
         movie = []
 
         # select comination of indices for the two elements
@@ -538,7 +583,7 @@ class Swap(
             else:
                 return movie
         else:
-            return random.sample(movie, 1)[0]
+            return self._choice(movie)
 
 
 class Replace(
@@ -615,14 +660,7 @@ class Replace(
         ind_to_remove_list = self.get_ind_to_remove_list(atoms)
 
         if self.print_movie:
-            movie = []
-            for ind_to_remove in ind_to_remove_list:
-                a = custom_copy(self.atoms)
-                positions = a.get_positions()[ind_to_remove]
-                offset = np.mean(positions, axis=0)
-                del a[ind_to_remove]
-                a = replace(a, self.with_rep, offset)
-                movie.append(a)
+            movie = [self._replace_one(ind) for ind in ind_to_remove_list]
             if self.unique:
                 return get_unique_atoms(
                     movie,
@@ -634,9 +672,18 @@ class Replace(
             else:
                 return movie
         else:
-            random_remove = random.sample(ind_to_remove_list, 1)[0]
-            positions = self.atoms.get_positions()[random_remove]
-            offset = np.mean(positions, axis=0)
-            del self.atoms[random_remove]
-            self.atoms = replace(self.atoms, self.with_rep, offset)
-            return self.atoms
+            return self._replace_one(self._choice(ind_to_remove_list))
+
+    def _replace_one(self, ind_to_remove: list) -> Atoms:
+        """Replace the atoms ``ind_to_remove`` of ``self.atoms``; the new atoms inherit the tag of
+        the first removed atom so tag-based ``Sites`` (e.g. tagged clusters) keep working."""
+        a = custom_copy(self.atoms)
+        offset = np.mean(a.get_positions()[ind_to_remove], axis=0)
+        tag = a.get_tags()[ind_to_remove[0]]
+        n_before = len(a) - len(ind_to_remove)
+        del a[ind_to_remove]
+        a = replace(a, self.with_rep, offset)
+        tags = a.get_tags()
+        tags[n_before:] = tag
+        a.set_tags(tags)
+        return a

@@ -1,6 +1,5 @@
 """Import Modules for basic functioning"""
 
-import random
 import numpy as np
 from ase import Atoms
 from gg.utils import (
@@ -75,20 +74,21 @@ class ClusterRotate(ParentModifier):
         movie = []
         for _ in range(self.nmovie):
             a = self.atoms.copy()
-            angle = np.random.uniform(0, self.max_angle)
-            touch_i = get_connecting_nodes(atoms_g, df_ind, a)
+            angle = self.rng.uniform(-self.max_angle, self.max_angle)
             if self.normal_vector:
-                normal_vector = self.normal_vector
-            normal_vector = fit_plane(a, touch_i)
-            a = rotate_and_adjust_dynamically(a, df_ind, normal_vector, angle)
-            if check_contact(a, error=self.contact_error):
-                raise NoReasonableStructureFound("Atoms Touching")
+                normal_vector = np.asarray(self.normal_vector, dtype=float)
             else:
+                touch_i = get_connecting_nodes(atoms_g, df_ind, a)
+                normal_vector = fit_plane(a, touch_i)
+            if angle < 0:  # the helper only rotates by positive angles
+                normal_vector, angle = -normal_vector, -angle
+            a = rotate_and_adjust_dynamically(a, df_ind, normal_vector, angle)
+            if not check_contact(a, error=self.contact_error):
                 movie.append(a)
 
         if not movie:
             raise NoReasonableStructureFound(
-                "Movie was empty, most likely due to issues with atoms touching in Add Modifier"
+                "Movie was empty, all proposals had atoms touching"
             )
         if self.print_movie:
             if self.unique:
@@ -102,7 +102,7 @@ class ClusterRotate(ParentModifier):
             else:
                 return movie
         else:
-            return random.sample(movie, 1)[0]
+            return self._choice(movie)
 
 
 class ClusterTranslate(ParentModifier):
@@ -158,24 +158,18 @@ class ClusterTranslate(ParentModifier):
         movie = []
         for _ in range(self.nmovie):
             a = self.atoms.copy()
-            random_values = (
-                random.uniform(0, self.max_displace),
-                random.uniform(0, self.max_displace),
-                random.uniform(0, self.max_displace),
-            )
+            random_values = self.rng.uniform(-self.max_displace, self.max_displace, 3)
             displace_vector = tuple(
                 value if flag else 0
                 for value, flag in zip(random_values, self.allowed_direction)
             )
             a = translate_and_adjust(a, df_ind, displace_vector, tolerance=0.2)
-            if check_contact(a, error=self.contact_error):
-                raise NoReasonableStructureFound("Atoms Touching")
-            else:
+            if not check_contact(a, error=self.contact_error):
                 movie.append(a)
 
         if not movie:
             raise NoReasonableStructureFound(
-                "Movie was empty, most likely due to issues with atoms touching in Add Modifier"
+                "Movie was empty, all proposals had atoms touching"
             )
         if self.print_movie:
             if self.unique:
@@ -189,4 +183,4 @@ class ClusterTranslate(ParentModifier):
             else:
                 return movie
         else:
-            return random.sample(movie, 1)[0]
+            return self._choice(movie)
