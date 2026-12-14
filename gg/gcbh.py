@@ -1,29 +1,45 @@
-""" Main grand canonical basin hopping class """
+""" Main grand canonical basin hopping class
+
+Scientific conventions (see docs "Scientific notes"):
+
+* ``F`` / ``fe`` is the TOTAL grand potential ``Omega = E - sum_s n_s mu_s (+ vibrational correction)``
+  in eV. The Metropolis criterion always uses the total difference ``Omega_new - Omega_old``;
+  ``area: true`` only changes how values are *reported* (eV / A^2).
+* ``temp`` is an *optimization* temperature of the Metropolis walker (K, adapted to keep the
+  acceptance ratio reasonable). It is not the physical temperature of the reservoir; the latter
+  enters only through the user-supplied chemical potentials (``physical_temperature`` is metadata).
+* A relaxation has an explicit outcome (:class:`OptResult`). Only ``converged`` results with a
+  finite energy and a valid geometry can enter the search, the minimum archive or a phase diagram.
+"""
 
 import os
-import sys
-import subprocess
-import shutil
+import json
+import hashlib
 import pickle
+import shutil
+import subprocess
+import traceback
+from dataclasses import dataclass
 from time import strftime, localtime
+from typing import Optional
 import numpy as np
 import yaml
 from ase import Atoms
 from ase import units
 from ase.io import read
 from ase.io.trajectory import Trajectory
-from ase.io.formats import UnknownFileTypeError
+from ase.calculators.singlepoint import SinglePointCalculator
 from ase.optimize.optimize import Dynamics
 from ase.optimize import BFGS
 from ase.neighborlist import NeighborList, natural_cutoffs
-from gg.reference import get_ref_coeff
+from gg.reference import ReferenceError, get_ref_coeff  # pylint: disable=redefined-builtin
 from gg.utils import (
     NoReasonableStructureFound,
     check_contact,
     get_area,
     sort_atoms,
-    extract_lowest_energy_from_oszicar,
-    extract_lowest_energy_from_outlog,
+    extract_final_energy_from_oszicar,
+    extract_final_energy_from_outlog,
 )
 from gg.utils_graph import atoms_to_graph, is_unique_graph
 from gg.logo import logo
@@ -32,6 +48,15 @@ from gg.modifiers import Remove
 
 
 __author__ = "Kaustubh Sawant, Geng Sun"
+
+STATUS_FILE_NAME = "gg_status.json"  # written in every opt_folder/opt_N
+CHECKPOINT_VERSION = 2
+# Everything below is run *state*; everything else in ``Gcbh.c`` is configuration that is
+# re-read from the input file on restart.
+STATE_KEYS = (
+    "energy", "fe", "fe_min", "no_impr_step", "nsteps", "mod_weights", "graphs", "acc_hist",
+    "temp", "opt_on", "n_failed", "failures", "n_traj", "n_lm", "seed",
+)
 
 
 def get_current_time():
@@ -43,6 +68,61 @@ def get_current_time():
     return time_label
 
 
+def metropolis_probability(delta_omega: float, temperature: float) -> float:
+    """Acceptance probability for a change ``delta_omega`` (eV, TOTAL grand potential difference)
+    at optimization temperature ``temperature`` (K)."""
+    if delta_omega <= 0:
+        return 1.0
+    return float(np.exp(-delta_omega / (units.kB * temperature)))
+
+
+@dataclass
+class OptResult:
+    """Outcome of one structure relaxation.
+
+    ``status`` is one of ``"converged"``, ``"not_converged"``, ``"invalid"`` (non-finite energy,
+    broken geometry, touching atoms) or ``"failed"`` (the optimizer / external job raised or
+    exited abnormally). ``energy`` is ``None`` unless ``status == "converged"``.
+    Iterating yields ``(atoms, energy)`` so legacy ``atoms, en = gcbh.optimize(a)`` still works.
+    """
+
+    atoms: Atoms
+    energy: Optional[float]
+    status: str
+    message: str = ""
+    nsteps: Optional[int] = None
+    fmax: Optional[float] = None
+    raw_energy: Optional[float] = None
+
+    @property
+    def ok(self) -> bool:
+        """True only for a converged, finite, valid relaxation."""
+        return self.status == "converged" and self.energy is not None and np.isfinite(self.energy)
+
+    def __iter__(self):
+        yield self.atoms
+        yield self.energy
+
+
+def _input_hash(atoms: Atoms) -> str:
+    """Hash of the structure handed to an optimizer (identifies the calculation's input)."""
+    h = hashlib.sha256()
+    h.update(np.asarray(atoms.numbers).tobytes())
+    h.update(np.round(atoms.get_positions(), 8).tobytes())
+    h.update(np.round(np.asarray(atoms.cell), 8).tobytes())
+    return h.hexdigest()
+
+
+def _truncate_traj(path: str, n_keep: int):
+    """Drop images beyond ``n_keep`` (left over from an interrupted step)."""
+    with Trajectory(path) as traj:
+        images = [traj[i] for i in range(min(len(traj), n_keep))] if len(traj) > n_keep else None
+    if images is not None:
+        with Trajectory(path, "w") as traj:
+            for im in images:
+                traj.write(im)
+
+
 class Gcbh(Dynamics):
     """Basin hopping algorithm.
 
@@ -51,6 +131,11 @@ class Gcbh(Dynamics):
     and
 
     David J. Wales and Harold A. Scheraga, Science, Vol. 285, 1368 (1999)
+
+    This is a global *optimizer* of the grand potential. It does not sample the grand canonical
+    ensemble: moves are not microscopically reversible, candidates are filtered by graph
+    novelty, and the temperature is adapted. Use it to find low-Omega structures, then build
+    phase diagrams from the minima with :mod:`gg.phase_diag`.
     """
 
     def __init__(
@@ -74,7 +159,8 @@ class Gcbh(Dynamics):
             Defaults to "gcbh.traj".
 
             config_file (str[.yaml file], optional): Input file to gcbh. Defaults to None.
-            restart (bool, optional):
+            restart (bool, optional): Continue from ``current_status.pkl`` (bit-for-bit
+            identical to an uninterrupted run when ``seed`` is set).
 
             optimizer: ase optimizer for geometric relaxation.
             Defaults to ase.optimize.BFGS
@@ -95,13 +181,18 @@ class Gcbh(Dynamics):
 
         # Read Config File if it exists
         self.c = {
-            "temp": 1500,
+            "temp": 1500,  # optimization (Metropolis) temperature in K, adapted unless adapt_temp is false
+            "adapt_temp": True,
+            "physical_temperature": None,  # metadata only, never enters the acceptance rule
             "max_temp": None,
             "min_temp": None,
+            "seed": None,  # integer seed of the single random stream (None: drawn and logged)
             "stop_steps": 40,
             "stop_opt": 500,
             "vasp_opt": False,
+            "opt_timeout": None,  # seconds, external optimizer (GcbhFlexOpt) only
             "chemical_potential": None,
+            "substrate_elements": None,  # elements that are never exchanged (checked if given)
             "max_history": 25,
             "max_bond": 2,
             "max_bond_ratio": 0,
@@ -112,12 +203,15 @@ class Gcbh(Dynamics):
             "vib_correction": False,
             "initialize": True,
             "detect_gas": None,
+            "delete_gas": None,
             "graph_method": "fullgraph",
+            "graph_depth": 3,
             "check_contact_error": 0.5,
         }
         self.optimizer = optimizer
         if config_file:
             self.set_config(config_file)
+        self._state_defaults()
 
         self.logtxt(f'Current Temp : {self.c["temp"]}')
         # Setup Temperature
@@ -137,22 +231,16 @@ class Gcbh(Dynamics):
         self.status_file = "current_status.pkl"
         self.opt_folder = "opt_folder"
 
-        if os.path.exists("local_minima.traj"):
-            self.lm_trajectory = Trajectory("local_minima.traj", "a", atoms)
-        else:
-            self.lm_trajectory = Trajectory("local_minima.traj", "w", atoms)
-
-        if os.path.exists(trajectory):
-            self.traj = Trajectory(trajectory, "a", atoms)
-        else:
-            self.traj = Trajectory(trajectory, "w", atoms)
+        # One seeded random stream for the whole search (shared with all modifiers)
+        seed_seq = np.random.SeedSequence(self.c["seed"])
+        self.c["seed"] = seed_seq.entropy
+        self.rng = np.random.default_rng(seed_seq)
+        self._mod_rng_states = {}
+        self.logtxt(f'Random seed: {self.c["seed"]}')
 
         self.structure_modifiers = {}  # Setup empty class to add structure modifiers
         self.vib_correction = {}  # Setup empty class to add specific corrections
-        self.c["acc_hist"] = []
         self.remove_gas_inst = []
-        # used for adjusting the temperature of Metropolis algorithm
-        # a series of 0 and 1, 0 stands for not accepted, 1 stands for accepted
 
         # Print the chemical potential for different elements
         if self.c["chemical_potential"]:
@@ -162,61 +250,64 @@ class Gcbh(Dynamics):
         else:
             raise RuntimeError("No chemical potential was provided")
 
-        self.c["energy"] = None
-        self.c["fe"] = None
-        self.c["fe_min"] = None
-        self.c["no_impr_step"] = 0
-        self.c["nsteps"] = 0
-        self.c["mod_weights"] = {}
-
-        # negative value indicates no ongoing structure optimization
-        self.c["opt_on"] = -1
-
-        # Graphing
-        self.c["graphs"] = []
-
+        loaded = False
         if restart:
             if os.path.exists(self.status_file):
-                self.update_from_file(self.status_file)
-                if any(
-                    arg is None
-                    for arg in [self.c["energy"], self.c["fe"], self.c["fe_min"]]
-                ):
-                    self.logtxt(
-                        "Cannot restart since energy,fe or fe_min value is missing !"
-                    )
-                    self.initialize()
-                else:
-                    if self.c["opt_on"] > 0:
-                        subdir = os.path.join(
-                            os.getcwd(), self.opt_folder, f'opt_{self.c["opt_on"]}'
-                        )
-                        if os.path.isdir(subdir):
-                            print(f'Restarting from {self.c["opt_on"]}')
-                            self.logtxt(f'Restarting from {self.c["opt_on"]}')
-
-                    else:
-                        self.logtxt(f'Starting a clean restart from {self.c["nsteps"]+1}')
-                        self.logtxt(f'Best F: {self.c["fe_min"]:.2f}')
+                loaded = self._load_checkpoint(self.status_file)
             else:
                 self.logtxt("Cannot restart since current_status.pkl file is missing !")
-                self.initialize()
-            try:
-                self.atoms = read("local_minima.traj")
-                self.atoms.calc = self.calc
-                self.logtxt(f'Current best structure is {self.atoms}')
-            except UnknownFileTypeError as e:
-                print(f"Cannot read local_minima.traj due to {e}")
+
+        n_traj = self.c["n_traj"] if loaded else None
+        n_lm = self.c["n_lm"] if loaded else None
+        self.lm_trajectory = self._open_traj("local_minima.traj", atoms, n_lm)
+        self.traj = self._open_traj(trajectory, atoms, n_traj)
+
+        if loaded:
+            self.logtxt(f'Starting a clean restart from {self.c["nsteps"]+1}')
+            self.logtxt(f'Best F: {self.c["fe_min"]:.2f}')
+            self.logtxt(f"Current best structure is {self.atoms}")
         else:
             self.initialize()
 
+    # ------------------------------------------------------------------ state / restart
+    def _state_defaults(self):
+        self.c.update(
+            {
+                "acc_hist": [],  # 0/1 history of Metropolis decisions (temperature control)
+                "energy": None,
+                "fe": None,  # total grand potential of the current structure (eV)
+                "fe_min": None,
+                "no_impr_step": 0,
+                "nsteps": 0,
+                "mod_weights": {},
+                "opt_on": -1,  # >=0 while a relaxation is running
+                "graphs": [],  # graphs of successfully relaxed structures (never failed ones)
+                "n_failed": 0,
+                "failures": [],  # last diagnostics of failed/unconverged relaxations
+                "n_traj": 0,
+                "n_lm": 0,
+            }
+        )
+
+    def _open_traj(self, path, atoms, n_keep):
+        if os.path.exists(path):
+            if n_keep is not None:
+                _truncate_traj(path, n_keep)
+            return Trajectory(path, "a", atoms)
+        return Trajectory(path, "w", atoms)
+
     def set_config(self, config_file: str):
-        """_
+        """
         Args:
-            config_file (dict): Dictionary of key inputs
+            config_file (str): yaml file of key inputs
         """
         with open(config_file, "r", encoding="utf-8") as f:
-            input_config = yaml.safe_load(f)
+            input_config = yaml.safe_load(f) or {}
+        unknown = sorted(set(input_config) - set(self.c))
+        if unknown:
+            self.logtxt(f"Warning: unknown keys in {config_file} are ignored: {unknown}")
+        for key in set(input_config) & set(STATE_KEYS) - {"temp", "seed"}:
+            raise RuntimeError(f"'{key}' is run state, not a configuration option")
         self.c.update(input_config)
 
     def todict(self) -> dict:
@@ -226,24 +317,66 @@ class Gcbh(Dynamics):
         }
         return description
 
-    def dump(self, filename: str):
-        """dump dictionary of variables to store"""
+    def dump(self, filename: str = None):
+        """Atomically write the complete restart state (counters, archive, RNG, weights, atoms)."""
+        filename = filename or self.status_file
         for key, value in self.structure_modifiers.items():
-            del value.atoms
             self.c["mod_weights"][key] = value.weight
-        with open(filename, "wb") as file:
-            pickle.dump(self.c, file, protocol=pickle.HIGHEST_PROTOCOL)
-        return
+        payload = {
+            "version": CHECKPOINT_VERSION,
+            "state": {k: self.c[k] for k in STATE_KEYS},
+            "rng": self.rng.bit_generator.state,
+            "mod_rng": {
+                k: m.rng.bit_generator.state
+                for k, m in self.structure_modifiers.items()
+                if getattr(m, "seed", None) is not None
+            },
+            "atoms": self.atoms.copy(),
+        }
+        tmp = f"{filename}.tmp"
+        with open(tmp, "wb") as file:
+            pickle.dump(payload, file, protocol=pickle.HIGHEST_PROTOCOL)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp, filename)  # readers see the old or the new checkpoint, never half of one
+
+    def _load_checkpoint(self, filename: str) -> bool:
+        """Restore state from ``filename``; False if the checkpoint predates initialization."""
+        with open(filename, "rb") as file:
+            payload = pickle.load(file)
+        if "version" in payload:  # current format
+            state = payload["state"]
+            self.atoms = payload["atoms"]
+            self.atoms.calc = self.calc
+            self.rng.bit_generator.state = payload["rng"]
+            self._mod_rng_states = payload.get("mod_rng", {})
+        else:  # legacy flat dictionary: the structure lives in the last image of local_minima.traj
+            state = {k: v for k, v in payload.items() if k in STATE_KEYS}
+            if any(state.get(k) is None for k in ("energy", "fe", "fe_min")):
+                self.logtxt("Cannot restart since energy,fe or fe_min value is missing !")
+                return False
+            self.atoms = read("local_minima.traj")
+            self.atoms.calc = self.calc
+            if self.c["area"]:  # old versions stored area-normalized values
+                area = get_area(self.atoms)
+                state["fe"], state["fe_min"] = state["fe"] * area, state["fe_min"] * area
+            state.setdefault("n_traj", None)
+            state.setdefault("n_lm", None)
+            self.logtxt("Loaded a legacy checkpoint; random stream cannot be restored")
+        state = {k: v for k, v in state.items() if v is not None or k in ("energy", "fe", "fe_min")}
+        if state.get("seed") is None:
+            state.pop("seed", None)
+        self.c.update(state)
+        self.c["temp"] = min(max(self.c["temp"], self.c["min_temp"]), self.c["max_temp"])
+        if any(self.c[k] is None for k in ("energy", "fe", "fe_min")):
+            return False
+        for key, value in self.c["mod_weights"].items():
+            self.logtxt(f"{key} weight = {value:.2f}")
+        return True
 
     def update_from_file(self, filename: str):
-        """Update variable dictionary from file"""
-        with open(filename, "rb") as file:
-            c_old = pickle.load(file)
-        self.c.update(c_old)
-        if self.c["mod_weights"]:
-            for key, value in self.c["mod_weights"].items():
-                self.logtxt(f"{key} weight = {value:.2f}")
-        return
+        """Update run state from a checkpoint file"""
+        return self._load_checkpoint(filename)
 
     def logtxt(
         self,
@@ -267,6 +400,10 @@ class Gcbh(Dynamics):
         if name in self.structure_modifiers:
             raise RuntimeError(f"Structure modifier {name} exists already!\n")
         self.structure_modifiers[name] = instance
+        if hasattr(instance, "set_rng"):
+            instance.set_rng(self.rng)
+        if name in self._mod_rng_states:
+            instance.rng.bit_generator.state = self._mod_rng_states[name]
         if name in self.c["mod_weights"]:
             self.structure_modifiers[name].weight = self.c["mod_weights"][name]
         return
@@ -277,12 +414,13 @@ class Gcbh(Dynamics):
             str: random modifier name
         """
         modifier_names = list(self.structure_modifiers.keys())
-
+        if not modifier_names:
+            raise RuntimeError("No structure modifiers were added")
         modifier_weights = np.asarray(
-            [self.structure_modifiers[key].weight for key in modifier_names]
+            [self.structure_modifiers[key].weight for key in modifier_names], dtype=float
         )
         modifier_weights = modifier_weights / modifier_weights.sum()
-        return np.random.choice(modifier_names, p=modifier_weights)
+        return str(self.rng.choice(modifier_names, p=modifier_weights))
 
     def add_vib_correction(self, instance, name: str):
         """
@@ -298,13 +436,11 @@ class Gcbh(Dynamics):
             previous_correction = self.get_vib_correction(self.atoms)
         self.vib_correction[name] = instance
 
-        # Update fe
+        # Update fe (total grand potential)
         if self.c["vib_correction"]:
             self.logtxt(f"Updating F according to {name}")
             total_correction = self.get_vib_correction(self.atoms)
-            correction = total_correction - previous_correction
-            correction = self._normalize_by_area(correction, self.atoms)
-            self.c["fe"] += correction
+            self.c["fe"] += total_correction - previous_correction
             self.logtxt(f'Updated F after {name}: {self.c["fe"]:.6f}')
             self.c["fe_min"] = self.c["fe"]
         return
@@ -356,20 +492,27 @@ class Gcbh(Dynamics):
         Args:
             atoms (ase.Atoms):
         Returns:
-            float: total ref value to substract
+            float: ``sum_s n_s mu_s``, the reservoir term subtracted from the energy
+        Raises:
+            gg.reference.ReferenceError: if the composition is not representable by the reservoirs
         """
         if self.mu:
             formula = atoms.get_chemical_formula()
-            ref_sum = 0
-            to_print = f"{formula} ="
-            ref_coeff = get_ref_coeff(self.mu, formula)
-            for key, value in self.mu.items():
-                ref_sum += ref_coeff[key] * value
-                to_print += f" {ref_coeff[key]:+.2f} {key} "
-            self.logtxt(to_print)
+            ref_coeff = get_ref_coeff(
+                self.mu, formula, fixed_elements=self.c["substrate_elements"]
+            )
+            ref_sum = sum(ref_coeff[key] * value for key, value in self.mu.items())
+            self.logtxt(f"{formula} =" + "".join(f" {v:+.2f} {k} " for k, v in ref_coeff.items()))
             return ref_sum
         else:
             return 0
+
+    def grand_potential(self, atoms: Atoms, energy: float) -> float:
+        """Total grand potential ``E - sum n mu (+ vib. correction)`` in eV."""
+        fn = energy - self.get_ref_potential(atoms)
+        if self.c["vib_correction"]:
+            fn += self.get_vib_correction(atoms)
+        return float(fn)
 
     def get_vib_correction(self, atoms: Atoms):
         """
@@ -412,19 +555,19 @@ class Gcbh(Dynamics):
             return 0
 
     def adjust_temp(self, int_accept: int):
-        """Start adjusting temperature beyond max_history
+        """Start adjusting the optimization temperature beyond max_history
         Args:
             int_accept (int): 0 or 1
         """
-        # adjust the temperatures
         self.c["acc_hist"].append(int_accept)
         if len(self.c["acc_hist"]) > self.c["max_history"]:
             self.c["acc_hist"].pop(0)
-            _balance = sum(self.c["acc_hist"]) / float(self.c["max_history"])
-            if _balance > 2.0 * (1 - _balance):
-                self.c["temp"] = self.c["temp"] / 1.03
-            elif _balance < 0.5 * (1 - _balance):
-                self.c["temp"] = self.c["temp"] * 1.03
+            if self.c["adapt_temp"]:
+                _balance = sum(self.c["acc_hist"]) / float(self.c["max_history"])
+                if _balance > 2.0 * (1 - _balance):
+                    self.c["temp"] = self.c["temp"] / 1.03
+                elif _balance < 0.5 * (1 - _balance):
+                    self.c["temp"] = self.c["temp"] * 1.03
 
         if self.c["temp"] < self.c["min_temp"]:
             self.c["temp"] = self.c["min_temp"]
@@ -444,6 +587,14 @@ class Gcbh(Dynamics):
         atoms = sort_atoms(atoms)
         return atoms
 
+    def _write_minimum(self, atoms: Atoms, energy: float, accepted: bool):
+        """Append to gcbh.traj (every relaxed minimum) and local_minima.traj (accepted ones)."""
+        self.traj.write(atoms, energy=energy)
+        self.c["n_traj"] += 1
+        if accepted:
+            self.lm_trajectory.write(atoms, energy=energy, accept=1)
+            self.c["n_lm"] += 1
+
     def initialize(self):
         """Initialize Atoms"""
         if not self.c["initialize"]:
@@ -455,40 +606,48 @@ class Gcbh(Dynamics):
             self.c["energy"] = 0
             self.c["nsteps"] += 1
             self.append_graph(self.atoms, unique_method=self.c["graph_method"])
-            self.dump(self.status_file)
             self.traj.write(self.atoms, energy=0)
             self.lm_trajectory.write(self.atoms, energy=0, accept=1)
+            self.c["n_traj"] += 1
+            self.c["n_lm"] += 1
+            self.dump(self.status_file)
             return
 
+        self.get_ref_potential(self.atoms)  # fail early on an inconsistent reservoir definition
         self.c["opt_on"] = 0
-        self.atoms, en = self.optimize(self.atoms)
-        if self.c["opt_on"] == -1 or en < -100000:
-            raise RuntimeError("The initial optimization failed, check logs")
-        self.dump(self.status_file)
+        result = self._relax(self.atoms)
+        if not result.ok:
+            raise RuntimeError(
+                f"The initial optimization failed ({result.status}): {result.message}; check logs"
+            )
+        self.atoms, en = result.atoms, result.energy
         self.c["energy"] = en
-        ref = self.get_ref_potential(self.atoms)
-        self.c["fe"] = self.c["energy"] - ref
-        if self.c["vib_correction"]:
-            self.c["fe"] += self.get_vib_correction(self.atoms)
-        self.c["fe"] = self._normalize_by_area(self.c["fe"], self.atoms)
+        self.c["fe"] = self.grand_potential(self.atoms, en)
         self.c["fe_min"] = self.c["fe"]
         self.c["opt_on"] = -1
-        self.dump(self.status_file)
         self.c["nsteps"] += 1
         formula = self.atoms.get_chemical_formula()
-        en = self.c["energy"]
         self.append_graph(self.atoms, unique_method=self.c["graph_method"])
         self.traj.write(self.atoms, energy=en)
         self.lm_trajectory.write(self.atoms, energy=en, accept=1)
+        self.c["n_traj"] += 1
+        self.c["n_lm"] += 1
+        self.dump(self.status_file)
         self.logtxt(
-            f'Atoms: {formula} E(initial): {en:.2f} F(initial) {self.c["fe"]:.2f}'
+            f'Atoms: {formula} E(initial): {en:.2f} F(initial) {self._fmt_f(self.c["fe"], self.atoms)}'
         )
 
     def _normalize_by_area(self, value: float, atoms: Atoms) -> float:
-        """Normalize thermodynamic quantity by area if requested."""
+        """Normalize thermodynamic quantity by area (reporting only)."""
         if self.c["area"]:
             return value / get_area(atoms)
         return value
+
+    def _fmt_f(self, value: float, atoms: Atoms) -> str:
+        """Total grand potential for the log; with ``area: true`` also per area."""
+        if self.c["area"]:
+            return f"{value:.4f} eV ({self._normalize_by_area(value, atoms):.5f} eV/A^2)"
+        return f"{value:.2f}"
 
     def run(self, steps: int = 4000, maximum_trial: int = 30):
         """
@@ -527,35 +686,44 @@ class Gcbh(Dynamics):
                     self.logtxt(
                         f"{modifier_name} did not find a good structure because {emsg} {type(emsg)}"
                     )
-                else:
-                    if self.append_graph(
-                        newatoms, unique_method=self.c["graph_method"]
-                    ):
-                        self.c["opt_on"] = self.c["nsteps"]
-                        self.logtxt(
-                            f"One structure found with modifier {modifier_name}"
-                        )
-                        self.dump(self.status_file)
-                        converged_atoms, en = self.optimize(newatoms)
-                        self.traj.write(converged_atoms)
-                        self.append_graph(
-                            converged_atoms, unique_method=self.c["graph_method"]
-                        )
-                        if self.c["opt_on"] == -1 or en < -100000:
-                            self.c["opt_on"] = -1
-                            self.c["nsteps"] += 1
-                            continue
-                        self.logtxt(f"Optimization Done with E = {en:.2f}")
-                        self.accepting_new_structures(
-                            converged_atoms, modifier_name, en
-                        )
-                        self.c["opt_on"] = -1  # switch off the optimization status
-                        self.dump(self.status_file)
-                        self.c["nsteps"] += 1
-                        break
-                    else:
+                    continue
+
+                try:
+                    self.get_ref_potential(newatoms)
+                except ReferenceError as emsg:
+                    self.logtxt(f"{modifier_name} proposed an unrepresentable composition: {emsg}")
+                    continue
+
+                # Proposal filter: skip candidates whose graph equals a previously RELAXED one.
+                # Geometric moves (Rattle, Translate) keep the graph and opt out via graph_filter.
+                proposal_graph = None
+                if self.c["check_graphs"]:
+                    proposal_graph = self._make_graph(newatoms)
+                    if getattr(
+                        self.structure_modifiers[modifier_name], "graph_filter", True
+                    ) and not self._is_new(proposal_graph):
                         self.logtxt("Atoms object visited previously")
                         continue
+
+                self.logtxt(f"One structure found with modifier {modifier_name}")
+                self.c["opt_on"] = self.c["nsteps"]
+                result = self._relax(newatoms)
+                if not result.ok:
+                    self._record_failure(modifier_name, result)
+                    self.c["opt_on"] = -1
+                    self.c["nsteps"] += 1
+                    self.dump(self.status_file)
+                    continue
+
+                self.logtxt(f"Optimization Done with E = {result.energy:.2f}")
+                if self.c["check_graphs"]:  # only successful relaxations enter the archive
+                    self._register(proposal_graph)
+                    self.append_graph(result.atoms, unique_method=self.c["graph_method"])
+                self.accepting_new_structures(result.atoms, modifier_name, result.energy)
+                self.c["opt_on"] = -1  # switch off the optimization status
+                self.c["nsteps"] += 1
+                self.dump(self.status_file)  # one atomic checkpoint per completed step
+                break
             else:
                 self.logtxt(
                     f"Program does not find a good structure after {trials+1} tests"
@@ -564,53 +732,67 @@ class Gcbh(Dynamics):
                     f"Program does not find a good structure after {trials+1} tests"
                 )
 
-    def accepting_new_structures(self, newatoms: Atoms, modifier_name: str, en):
-        """This function takes care of all the accepting algorithms. I.E metropolis algorithms
-        newatoms is the newly optimized structure
-        """
-        assert newatoms is not None  # Energy_new
-        fn = en - self.get_ref_potential(newatoms)  # Free_energy_new
-        if self.c["vib_correction"]:
-            fn += self.get_vib_correction(newatoms)
-        fn = self._normalize_by_area(fn, newatoms)
+    def _record_failure(self, modifier_name: str, result: OptResult):
+        """Keep diagnostics of a rejected relaxation; it never touches the archives or graphs."""
+        self.c["n_failed"] += 1
+        self.c["failures"] = (
+            self.c["failures"]
+            + [
+                {
+                    "step": self.c["nsteps"],
+                    "modifier": modifier_name,
+                    "status": result.status,
+                    "message": result.message,
+                    "formula": result.atoms.get_chemical_formula(),
+                }
+            ]
+        )[-100:]
+        self.logtxt(
+            f'Relaxation {result.status} at step {self.c["nsteps"]} ({modifier_name}): {result.message}'
+        )
 
-        if fn < self.c["fe"]:
+    def accepting_new_structures(self, newatoms: Atoms, modifier_name: str, en):
+        """Metropolis step on the TOTAL grand potential of a successfully relaxed structure."""
+        assert newatoms is not None and en is not None
+        fn = self.grand_potential(newatoms, en)  # Free_energy_new (eV, total)
+        delta = fn - self.c["fe"]
+
+        if delta < 0:
             accept = True
             modifier_weight_action = "increase"
         # Check Probability for acceptance
-        elif np.random.uniform() < np.exp(
-            -(fn - self.c["fe"]) / self.c["temp"] / units.kB
-        ):
+        elif self.rng.uniform() < metropolis_probability(delta, self.c["temp"]):
             accept = True
             modifier_weight_action = "decrease"
         else:
             accept = False
             modifier_weight_action = "decrease"
 
+        relaxed = newatoms
         n = len(newatoms)
         if self.remove_gas_inst:
-            newatoms = self.identify_and_delete_gas(newatoms)
+            newatoms = self.identify_and_delete_gas(newatoms.copy())
             if n > len(newatoms):
                 accept = False
                 modifier_weight_action = "decrease"
 
         self.update_modifier_weights(name=modifier_name, action=modifier_weight_action)
 
+        old = self._fmt_f(self.c["fe"], self.atoms)
         if accept:
             int_accept = 1
             self.logtxt(
-                f'Accepted, F(old)={self.c["fe"]:.2f} F(new)={fn:.2f} at step {self.c["nsteps"]}'
+                f'Accepted, F(old)={old} F(new)={self._fmt_f(fn, newatoms)} dF={delta:.4f} eV at step {self.c["nsteps"]}'
             )
             self.atoms = newatoms
             self.c["energy"] = en
             self.c["fe"] = fn
-            self.lm_trajectory.write(newatoms, energy=en, accept=1)
-
         else:
             int_accept = 0
             self.logtxt(
-                f'Rejected, F(old)={self.c["fe"]:.2f} F(new)={fn:.2f} at step {self.c["nsteps"]}'
+                f'Rejected, F(old)={old} F(new)={self._fmt_f(fn, newatoms)} dF={delta:.4f} eV at step {self.c["nsteps"]}'
             )
+        self._write_minimum(relaxed, en, accept)
 
         self.adjust_temp(int_accept)
 
@@ -621,108 +803,176 @@ class Gcbh(Dynamics):
         else:
             self.c["no_impr_step"] += 1
 
-        self.dump(self.status_file)
         self.logtxt("-------------------------------------------------------")
 
+    # ------------------------------------------------------------------ relaxation
     def _reject_touching_atoms(self, atoms: Atoms) -> bool:
         """Return True if atoms are touching and log the rejection."""
 
-        if check_contact(atoms,error=self.c["check_contact_error"]):
+        if check_contact(atoms, error=self.c["check_contact_error"]):
             self.logtxt(
                 f'{get_current_time()}: Atoms touching after optimization at step {self.c["nsteps"]}. Rejecting structure.'
             )
-            self.c["opt_on"] = -1
             return True
         return False
 
-    def optimize(self, atoms: Atoms):
-        """Optimize atoms"""
-        optimizer = self.optimizer
+    def _relax(self, atoms: Atoms) -> OptResult:
+        """Run ``self.optimize`` and return a validated :class:`OptResult`.
+
+        Accepts the legacy ``(atoms, energy)`` return of user subclasses (sentinel energies
+        such as +-1e6 are treated as failures).
+        """
+        try:
+            ret = self.optimize(atoms)
+        except Exception as exc:  # pylint: disable=broad-except
+            ret = OptResult(atoms, None, "failed", f"{type(exc).__name__}: {exc}")
+        if not isinstance(ret, OptResult):
+            out, en = ret
+            bad = en is None or not np.isfinite(en) or abs(en) >= 1e5
+            ret = OptResult(out, None if bad else float(en), "failed" if bad else "converged",
+                            "legacy optimize() returned a sentinel/invalid energy" if bad else "")
+        if ret.status == "converged" and not ret.ok:
+            ret.status, ret.message = "invalid", ret.message or "non-finite energy"
+        return ret
+
+    def _begin_opt_dir(self) -> str:
+        """Fresh calculation directory ``opt_folder/opt_<step>``. A directory left by an
+        earlier (interrupted) attempt is moved aside as ``opt_<step>.prev<k>``, never reused
+        or overwritten, so stale files cannot be mistaken for results of this step."""
+        subdir = os.path.join(os.getcwd(), self.opt_folder, f'opt_{self.c["nsteps"]}')
+        if os.path.isdir(subdir) and os.listdir(subdir):
+            k = 1
+            while os.path.exists(f"{subdir}.prev{k}"):
+                k += 1
+            os.rename(subdir, f"{subdir}.prev{k}")
+        os.makedirs(subdir, exist_ok=True)
+        return subdir
+
+    def _write_vasp(self, atoms: Atoms, path: str):
+        """VASP-format copy of a structure; needs a cell, so it is best effort (the lossless
+        copy is final.traj)."""
+        try:
+            atoms.write(path, format="vasp")
+        except Exception as exc:  # pylint: disable=broad-except
+            self.logtxt(f"Could not write {path}: {exc}")
+
+    def _finalize(
+        self, subdir: str, atoms: Atoms, energy, converged, message="", nsteps=None, fmax=None, in_hash=None
+    ) -> OptResult:
+        """Validate a finished calculation, write ``gg_status.json`` (+ CONTCAR/final.traj only
+        for valid, converged results) and return the outcome."""
+        status = "converged"
+        if not converged:
+            status = "not_converged"
+        elif energy is None or not np.isfinite(energy):
+            status, message = "invalid", f"non-finite energy {energy}"
+        elif not np.all(np.isfinite(atoms.get_positions())):
+            status, message = "invalid", "non-finite positions"
+        elif self._reject_touching_atoms(atoms):
+            status, message = "invalid", "atoms touching after optimization"
+        result = OptResult(
+            atoms, float(energy) if status == "converged" else None, status, message, nsteps, fmax,
+            None if energy is None else float(energy),
+        )
+        record = {
+            "status": status, "message": message, "energy": result.energy, "last_energy": result.raw_energy,
+            "fmax": fmax, "nsteps": nsteps, "step": self.c["nsteps"], "input_hash": in_hash,
+            "time": get_current_time(),
+        }
+        if status == "converged":
+            self._write_vasp(atoms, os.path.join(subdir, "CONTCAR"))
+            final = atoms.copy()
+            final.calc = SinglePointCalculator(final, energy=result.energy)
+            final.write(os.path.join(subdir, "final.traj"))
+        else:  # diagnostics only, deliberately not named CONTCAR
+            self._write_vasp(atoms, os.path.join(subdir, "CONTCAR_failed"))
+        with open(os.path.join(subdir, STATUS_FILE_NAME), "w", encoding="utf-8") as f:
+            json.dump(record, f, indent=2)
+        return result
+
+    def optimize(self, atoms: Atoms) -> OptResult:
+        """Relax ``atoms`` and report an explicit outcome (see :class:`OptResult`)."""
         if atoms.calc is None:
             atoms.calc = self.calc
 
         self.logtxt(
             f'{get_current_time()}: Begin structure optimization routine at step {self.c["nsteps"]}'
         )
-        opt_dir = self.opt_folder
+        subdir = self._begin_opt_dir()
+        in_hash = _input_hash(atoms)
         topdir = os.getcwd()
-        subdir = os.path.join(topdir, opt_dir, f'opt_{self.c["nsteps"]}')
-        optimization_completed = False
-        if not os.path.isdir(subdir):
-            os.makedirs(subdir)
         os.chdir(subdir)
         try:
             if self.c["vasp_opt"]:
+                # the calculator relaxes internally; its own convergence handling applies
                 en = atoms.get_potential_energy()
-                if self._reject_touching_atoms(atoms):
-                    en = -1e6
-                optimization_completed = True
+                result = self._finalize(subdir, atoms, en, True, "relaxation delegated to calculator", None, None, in_hash)
             else:
-                atoms.write("POSCAR", format="vasp")
-                dyn = optimizer(atoms, logfile="opt.log")
+                self._write_vasp(atoms, "POSCAR")
+                dyn = self.optimizer(atoms, logfile="opt.log")
                 if self.c["opt_traj"]:
                     traj = Trajectory("opt.traj", "w", atoms)
                     dyn.attach(traj.write, interval=self.c["opt_traj"])
 
-                dyn.run(fmax=self.c["fmax"], steps=self.c["stop_opt"])
-                if dyn.nsteps == self.c["stop_opt"]:
-                    self.logtxt(
-                        f'Opt is incomplete in {self.c["stop_opt"]} steps, ignore gcbh {self.c["nsteps"]} step'
-                    )
-                    self.c["opt_on"] = -1
+                ret = dyn.run(fmax=self.c["fmax"], steps=self.c["stop_opt"])
+                fmax_final = None
+                try:
+                    fmax_final = float(np.sqrt((atoms.get_forces() ** 2).sum(axis=1)).max())
+                except Exception:  # pylint: disable=broad-except
+                    pass
+                if isinstance(ret, (bool, np.bool_)):  # the optimizer's own verdict
+                    converged = bool(ret)
                 else:
-                    atoms.write("CONTCAR", format="vasp")
-                    optimization_completed = True
+                    converged = fmax_final is not None and fmax_final <= self.c["fmax"]
+                msg = "" if converged else f'not converged in {self.c["stop_opt"]} steps (fmax={fmax_final})'
                 en = atoms.get_potential_energy()
-                if self._reject_touching_atoms(atoms):
-                    en = -1e6
-        except Exception as exc:  # pragma: no cover - safety net for optimizer failures
-            self.logtxt(
-                f'Optimization failed at step {self.c["nsteps"]} because {exc}'
-            )
-            self.c["opt_on"] = -1
-            en = -1e6
+                result = self._finalize(
+                    subdir, atoms, en, converged, msg, getattr(dyn, "nsteps", None), fmax_final, in_hash
+                )
+        except Exception as exc:  # pylint: disable=broad-except
+            tb = traceback.format_exc()
+            with open(os.path.join(subdir, STATUS_FILE_NAME), "w", encoding="utf-8") as f:
+                json.dump({"status": "failed", "message": str(exc), "traceback": tb,
+                           "step": self.c["nsteps"], "input_hash": in_hash}, f, indent=2)
+            result = OptResult(atoms, None, "failed", f"{type(exc).__name__}: {exc}")
         finally:
             os.chdir(topdir)
-        if optimization_completed:
-            try:
-                self.logtxt(
-                    f'{get_current_time()}: Structure optimization completed for {self.c["nsteps"]}'
-                )
-            except Exception:  # pragma: no cover - logging must not override optimization outcome
-                pass
-        return atoms, en
+        if result.ok:
+            self.logtxt(
+                f'{get_current_time()}: Structure optimization completed for {self.c["nsteps"]}'
+            )
+        return result
+
+    # ------------------------------------------------------------------ graph archive
+    def _make_graph(self, atoms: Atoms):
+        nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
+        nl.update(atoms)
+        return atoms_to_graph(
+            atoms, nl, max_bond=self.c["max_bond"], max_bond_ratio=self.c["max_bond_ratio"]
+        )
+
+    def _is_new(self, graph, unique_method=None) -> bool:
+        return is_unique_graph(
+            graph,
+            self.c["graphs"],
+            comp_type=unique_method or self.c["graph_method"],
+            depth=self.c["graph_depth"],
+        )
+
+    def _register(self, graph, unique_method=None) -> bool:
+        """Add ``graph`` to the archive of visited (relaxed) structures if it is new."""
+        if self._is_new(graph, unique_method):
+            self.logtxt(f"Add graph step:{self.c['nsteps']} and graph loc:{len(self.c['graphs'])}")
+            self.c["graphs"].append(graph)
+            return True
+        return False
 
     def append_graph(self, atoms, unique_method="fullgraph"):
-        """Append the graph to list if its unique
-        Args:
-            atoms (_type_): _description_
-        """
-        if self.c["check_graphs"]:
-            nl = NeighborList(
-                natural_cutoffs(atoms), self_interaction=False, bothways=True
-            )
-            nl.update(atoms)
-            new_g = atoms_to_graph(
-                atoms,
-                nl,
-                max_bond=self.c["max_bond"],
-                max_bond_ratio=self.c["max_bond_ratio"],
-            )
-            if self.c["graphs"]:
-                if is_unique_graph(new_g, self.c["graphs"], comp_type=unique_method):
-                    self.logtxt(
-                        f"Add graph step:{self.c['nsteps']} and graph loc:{len(self.c['graphs'])}"
-                    )
-                    self.c["graphs"].append(new_g)
-                    return True
-                else:
-                    return False
-            else:
-                self.c["graphs"].append(new_g)
-                self.logtxt("Appending first graph")
-        else:
+        """Register the graph of ``atoms`` as visited. Returns True if it was new
+        (always True when ``check_graphs`` is off)."""
+        if not self.c["check_graphs"]:
             return True
+        return self._register(self._make_graph(atoms), unique_method)
 
     def add_delete_gas(self, gas_species=None, max_bond=2):
         """
@@ -783,6 +1033,8 @@ class Gcbh(Dynamics):
         return atoms
 
 
+
+
 class GcbhFlexOpt(Gcbh):
     """
     optimizer_file (str): Path to file that will run in opt_n folder
@@ -813,66 +1065,90 @@ class GcbhFlexOpt(Gcbh):
             config_file (str[.yaml file], optional): Input file to gcbh. Defaults to None.
             restart (bool, optional):
 
-            optimizer (str):
+            optimizer_file (str): script run (``bash``) in every opt_n folder. It must read
+            ``input.traj`` and write the relaxed structure with energy (and forces) to ``opt.traj``;
+            a nonzero exit code marks the calculation as failed.
         """
 
         self.opt_file = optimizer_file
-        self.copied_files = copied_files if copied_files is not None else ["opt.py"]
+        self.copied_files = list(copied_files) if copied_files is not None else ["opt.py"]
         super().__init__(atoms, logfile, trajectory, config_file, restart)
 
-    def optimize(self, atoms: Atoms):
-        """Optimize atoms"""
+    def _reuse_completed(self, atoms: Atoms) -> Optional[OptResult]:
+        """A converged calculation for exactly this input that already sits in this step's
+        folder (restart after a crash between job end and checkpoint) is reused, not repeated."""
+        subdir = os.path.join(os.getcwd(), self.opt_folder, f'opt_{self.c["nsteps"]}')
+        status_path = os.path.join(subdir, STATUS_FILE_NAME)
+        final_path = os.path.join(subdir, "final.traj")
+        if not (os.path.isfile(status_path) and os.path.isfile(final_path)):
+            return None
+        with open(status_path, "r", encoding="utf-8") as f:
+            record = json.load(f)
+        if record.get("status") != "converged" or record.get("input_hash") != _input_hash(atoms):
+            return None
+        out = read(final_path)
+        out.calc = SinglePointCalculator(out, energy=record["energy"])
+        self.logtxt(f"Reusing completed calculation in {subdir}")
+        return OptResult(out, float(record["energy"]), "converged", "reused", record.get("nsteps"), record.get("fmax"))
+
+    def optimize(self, atoms: Atoms) -> OptResult:
+        """Run the external optimizer script in a fresh ``opt_<step>`` folder."""
 
         self.logtxt(
             f'{get_current_time()}: Begin structure optimization routine at step {self.c["nsteps"]}'
         )
-        script = self.opt_file
-        copied_files = self.copied_files
-        opt_dir = self.opt_folder
+        reused = self._reuse_completed(atoms)
+        if reused is not None:
+            return reused
         topdir = os.getcwd()
-        subdir = os.path.join(topdir, opt_dir, f'opt_{self.c["nsteps"]}')
-        optimization_completed = False
-        if not os.path.isdir(subdir):
-            os.makedirs(subdir)
+        subdir = self._begin_opt_dir()
+        in_hash = _input_hash(atoms)
 
-        if script not in copied_files:
-            copied_files.append(script)
+        copied_files = self.copied_files
+        if self.opt_file not in copied_files:
+            copied_files.append(self.opt_file)
         for file in copied_files:
-            assert os.path.isfile(file)
+            if not os.path.isfile(file):
+                raise FileNotFoundError(f"Required optimization file {file} is missing")
             shutil.copy(os.path.join(topdir, file), os.path.join(subdir, file))
         atoms.write(os.path.join(subdir, "input.traj"))
 
         try:
-            os.chdir(subdir)
-            opt_job = subprocess.Popen(["bash", script], cwd=subdir)
-            opt_job.wait()
-            if opt_job.returncode < 0:
-                sys.stderr.write(
-                    f"optimization does not terminate properly at {subdir}"
-                )
-                sys.exit(1)
-        except Exception as esc:
-            raise RuntimeError(
-                f"some error encountered at folder {subdir} during optimizations"
-            ) from esc
-        else:
-            fn = os.path.join(subdir, "opt.traj")
-            assert os.path.isfile(fn)
-            atoms = read(fn)
-            optimization_completed = True
-        finally:
-            os.chdir(topdir)
-        if optimization_completed:
-            try:
-                self.logtxt(
-                    f'{get_current_time()}: Structure optimization completed for {self.c["nsteps"]}'
-                )
-            except Exception:  # pragma: no cover - logging must not override optimization outcome
-                pass
-        en = atoms.get_potential_energy()
-        if self._reject_touching_atoms(atoms):
-            en = 1e6
-        return atoms, en
+            proc = subprocess.run(
+                ["bash", self.opt_file], cwd=subdir, check=False, timeout=self.c["opt_timeout"]
+            )
+        except subprocess.TimeoutExpired:
+            return self._external_failure(subdir, atoms, f"timeout after {self.c['opt_timeout']} s", in_hash)
+        if proc.returncode != 0:  # any nonzero code (positive or negative) is a failure
+            return self._external_failure(subdir, atoms, f"exit code {proc.returncode}", in_hash)
+        out_path = os.path.join(subdir, "opt.traj")
+        if not os.path.isfile(out_path):
+            return self._external_failure(subdir, atoms, "opt.traj was not written", in_hash)
+        try:
+            out = read(out_path)
+            en = out.get_potential_energy()
+        except Exception as exc:  # pylint: disable=broad-except
+            return self._external_failure(subdir, atoms, f"cannot read result: {exc}", in_hash)
+        fmax_final, converged, msg = None, True, ""
+        try:
+            fmax_final = float(np.sqrt((out.get_forces() ** 2).sum(axis=1)).max())
+            converged = fmax_final <= self.c["fmax"]
+            msg = "" if converged else f"fmax={fmax_final:.4f} > {self.c['fmax']}"
+        except Exception:  # pylint: disable=broad-except
+            msg = "opt.traj has no forces: convergence could not be verified"
+            self.logtxt(msg)
+        result = self._finalize(subdir, out, en, converged, msg, None, fmax_final, in_hash)
+        if result.ok:
+            self.logtxt(
+                f'{get_current_time()}: Structure optimization completed for {self.c["nsteps"]}'
+            )
+        return result
+
+    def _external_failure(self, subdir, atoms, message, in_hash) -> OptResult:
+        with open(os.path.join(subdir, STATUS_FILE_NAME), "w", encoding="utf-8") as f:
+            json.dump({"status": "failed", "message": message, "step": self.c["nsteps"],
+                       "input_hash": in_hash, "time": get_current_time()}, f, indent=2)
+        return OptResult(atoms, None, "failed", message)
 
     def generate_all(self, traj=None):
         """
@@ -887,12 +1163,13 @@ class GcbhFlexOpt(Gcbh):
         if not traj:
             traj = [self.atoms]
         if not isinstance(traj, list):
-            mod_structures = [traj]
+            traj = [traj]
         index = 0
         for a in traj:
             for mod_name, mod_instance in self.structure_modifiers.items():
                 atoms = a.copy()
                 self.logtxt(f"Processing modifier: {mod_name}")
+                saved = (getattr(mod_instance, "unique", None), getattr(mod_instance, "print_movie", None))
                 try:
                     # Generate modified structures.
                     mod_instance.unique = True
@@ -906,20 +1183,18 @@ class GcbhFlexOpt(Gcbh):
                         f"{mod_name} did not find a good structure because {emsg} {type(emsg)}"
                     )
                     continue
+                finally:
+                    mod_instance.unique, mod_instance.print_movie = saved
 
                 if not isinstance(mod_structures, list):
                     mod_structures = [mod_structures]
 
                 # Process each generated structure.
                 for struct in mod_structures:
-                    # Check uniqueness by using the already available append_graph method.
-                    if self.c["check_graphs"]:
-                        # append_graph returns True if the structure is unique.
-                        is_unique = self.append_graph(
-                            struct, unique_method=mod_instance.unique_method
-                        )
-                    else:
-                        is_unique = True
+                    # append_graph returns True if the structure is unique.
+                    is_unique = self.append_graph(
+                        struct, unique_method=getattr(mod_instance, "unique_method", self.c["graph_method"])
+                    )
 
                     if is_unique:
                         # Increment the step counter to generate a unique folder name.
@@ -955,10 +1230,12 @@ class GcbhFlexOpt(Gcbh):
         self.c["nsteps"] += 1
 
     def update_lowest_energy(
-        self, folder=None, unique_method="fullgraph", file_type=["OSZICAR", "CONTCAR"]
+        self, folder=None, unique_method="fullgraph", file_type=("OSZICAR", "CONTCAR")
     ):
         """
-        Loops over all subdirectories in self.opt_folder.
+        Loops over all subdirectories in self.opt_folder and keeps the lowest total grand
+        potential. Calculations that ``gg_status.json`` marks as not converged are skipped, and
+        the energy is the FINAL one (it belongs to the stored CONTCAR geometry).
         """
 
         best_fe = self.c["fe"]
@@ -973,22 +1250,23 @@ class GcbhFlexOpt(Gcbh):
         # Walk through all directories recursively
         for root, _, files in os.walk(opt_folder_path):
             if file_type[0] in files and file_type[1] in files:
+                if STATUS_FILE_NAME in files:
+                    with open(os.path.join(root, STATUS_FILE_NAME), encoding="utf-8") as f:
+                        if json.load(f).get("status") != "converged":
+                            continue
                 contcar_path = os.path.join(root, file_type[1])
                 en_path = os.path.join(root, file_type[0])
                 if file_type[0] == "OSZICAR":
-                    en = extract_lowest_energy_from_oszicar(en_path)
-                elif file_type[0] == "out.log":
-                    en = extract_lowest_energy_from_outlog(en_path)
+                    en = extract_final_energy_from_oszicar(en_path)
+                elif file_type[0].endswith(".log"):
+                    en = extract_final_energy_from_outlog(en_path)
                 else:
-                    en = None
                     raise RuntimeError(
                         "The energy should be output in out.log or OSZICAR"
                     )
                 if en is not None:
                     atoms = read(contcar_path, format="vasp")
-                    fn = en - self.get_ref_potential(atoms)
-                    if self.c["vib_correction"]:
-                        fn += self.get_vib_correction(atoms)
+                    fn = self.grand_potential(atoms, en)
 
                     if fn < best_fe:
                         best_fe = fn
