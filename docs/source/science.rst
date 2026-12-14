@@ -57,10 +57,7 @@ local-subgraph criterion uses the same fingerprint idea on rooted subgraphs of r
 Known limitations
 -----------------
 
-* ``NeighborList(natural_cutoffs)`` limits the search radius to roughly the sum of covalent radii plus 0.3 Å, so a large
-  ``max_bond_ratio`` does not create bonds beyond that radius.
-* Graphs are purely topological: sites that differ only geometrically (for example fcc vs. hcp on thick slabs
-  once bonding beyond the first shell is ignored) can collapse to one graph.
+* Graphs are purely topological (elements and bonds, no geometry); structures that differ only geometrically share one graph.
 * With ``print_movie=False`` modifiers sample uniformly over *all* symmetry-equivalent placements; ``unique`` only
   applies when ``print_movie=True``.
 * ``ClusterTranslate``/``ClusterRotate`` collision handling assumes an orthogonal cell.
