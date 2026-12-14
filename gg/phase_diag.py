@@ -5,7 +5,6 @@ import json
 import re
 from typing import Optional
 from dataclasses import dataclass, field, asdict
-from functools import cmp_to_key
 import yaml
 import numpy as np
 from scipy.spatial import HalfspaceIntersection
@@ -14,12 +13,14 @@ from ase import Atoms
 from ase.io import read
 from rich.progress import Progress, BarColumn, TextColumn, TimeElapsedColumn
 from gg.utils import (
-    extract_lowest_energy_from_oszicar,
-    extract_lowest_energy_from_outlog,
+    extract_final_energy_from_oszicar,
+    parse_ase_log,
     get_area,
     NoReasonableStructureFound,
 )
-from gg.reference import get_ref_coeff
+from gg.reference import ReferenceError, get_ref_coeff  # pylint: disable=redefined-builtin
+
+STATUS_FILE_NAME = "gg_status.json"  # written by Gcbh in every calculation folder
 
 
 @dataclass(frozen=True)
@@ -52,68 +53,82 @@ def _format_stoich_label(formula):
     return "$" + "".join(parts) + "$"
 
 
-# From Pymatgen
+def _polygon_area(points) -> float:
+    x, y = points[:, 0], points[:, 1]
+    return 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+
+
+# Adapted from pymatgen's Pourbaix diagram construction
 def get_phase_domains(entries, limits=None):
-    """
+    """Stability domains in the (mu1, mu2) plane.
+
+    The stable phase at (mu1, mu2) minimizes ``Omega_i = energy_i - n1_i mu1 - n2_i mu2``.
+    Domains are the facets of the lower envelope of these planes, obtained by a half-space
+    intersection inside the box ``limits``.
+
     Args:
-        entries (List of phasediagramentry class):
-        limits (list, optional): _description_. Defaults to None.
+        entries (list[PhaseEntry]): ``energy`` is the grand potential at mu1 = mu2 = 0 (reservoir
+            terms of all other species already subtracted), ``n1``/``n2`` the slopes.
+        limits (list, optional): [[mu1_min, mu1_max], [mu2_min, mu2_max]]. Defaults to [[-4,0],[-4,0]].
     Returns:
-        dict : domain vertices
+        dict: PhaseEntry -> (N, 2) array of polygon vertices in counter-clockwise order. Entries
+        that are never stable inside the box are omitted.
     """
     if limits is None:
         limits = [[-4, 0], [-4, 0]]
-    # Get hyperplanes
-    # +nO+nH+E-E0 <= 0
-    hyperplanes = [
-        np.array([entry.n1, entry.n2, 1, -entry.energy]) for entry in entries
-    ]
-    hyperplanes = np.array(hyperplanes)
+    (x0, x1), (y0, y1) = limits
+    if not (x1 > x0 and y1 > y0):
+        raise ValueError(f"limits must be increasing, got {limits}")
 
-    max_contribs = np.max(np.abs(hyperplanes), axis=0)
-    g_max = np.dot(
-        -max_contribs, [8, 8, 0, 1]
-    )  # Use to define minimum point which is the space away from minimum hypaerplane
+    # Entries with identical slopes are parallel planes: only the lowest one can be stable and
+    # keeping the others would hand qhull degenerate input.
+    best = {}
+    for entry in entries:
+        key = (round(entry.n1, 12), round(entry.n2, 12))
+        if key not in best or entry.energy < best[key].energy:
+            best[key] = entry
+    entries = list(best.values())
+
+    # Omega_i(mu) = E_i - n1_i mu1 - n2_i mu2 ;  half-space: n1 mu1 + n2 mu2 + G - E <= 0
+    planes = np.array([[e.n1, e.n2, 1.0, -e.energy] for e in entries])
+    corners = np.array([[x, y] for x in (x0, x1) for y in (y0, y1)])
+    center = np.array([(x0 + x1) / 2.0, (y0 + y1) / 2.0])
+    omega = lambda pts: np.array([e.energy - e.n1 * pts[:, 0] - e.n2 * pts[:, 1] for e in entries])
+    envelope_corners = omega(corners).min(axis=0)  # lower envelope is piecewise linear and concave
+    envelope_center = omega(center[None, :]).min(axis=0)[0]
+    span = max(1.0, float(np.ptp(omega(corners))))
+    g_floor = float(envelope_corners.min()) - span  # strictly below the envelope everywhere in the box
+    g_int = 0.5 * (g_floor + float(envelope_center))  # strictly inside: below all planes, above floor
+
     border_hyperplanes = [
-        [-1, 0, 0, limits[0][0]],
-        [1, 0, 0, -limits[0][1]],
-        [0, -1, 0, limits[1][0]],
-        [0, 1, 0, -limits[1][1]],
-        [0, 0, -1, 2 * g_max],
-    ]  # Define border planes
-    hs_hyperplanes = np.vstack([hyperplanes, border_hyperplanes])
-    interior_point = np.average(limits, axis=1).tolist() + [
-        g_max
-    ]  # Define interior point
-    hs_int = HalfspaceIntersection(
-        hs_hyperplanes, np.array(interior_point)
-    )  # get intersection points
+        [-1, 0, 0, x0],
+        [1, 0, 0, -x1],
+        [0, -1, 0, y0],
+        [0, 1, 0, -y1],
+        [0, 0, -1, g_floor],
+    ]
+    hs_hyperplanes = np.vstack([planes, border_hyperplanes])
+    hs_int = HalfspaceIntersection(hs_hyperplanes, np.array([center[0], center[1], g_int]))
 
     domains = {entry: [] for entry in entries}
     for intersection, facet in zip(hs_int.intersections, hs_int.dual_facets):
         for v in facet:
             if v < len(entries):
-                this_entry = entries[v]
-                domains[this_entry].append(intersection)
+                domains[entries[v]].append(intersection[:2])
 
-    # Remove entries with no pourbaix region
-    domains = {k: v for k, v in domains.items() if v}
     domain_vertices = {}
-
+    tol = 1e-9 * (x1 - x0) * (y1 - y0)
     for entry, points in domains.items():
-        points = np.array(points)[:, :2]  # drop the energy axis
-        # Initial sort to ensure consistency
-        points = points[np.lexsort(np.transpose(points))]
-        center = np.average(points, axis=0)
-        points_centered = points - center
-
-        # Sort points by cross product of centered points,
-        # isn't strictly necessary but useful for plotting tools
-        points_centered = sorted(
-            points_centered, key=cmp_to_key(lambda x, y: x[0] * y[1] - x[1] * y[0])
-        )
-        points = points_centered + center
-        domain_vertices[entry] = points
+        if not points:
+            continue
+        points = np.unique(np.round(np.array(points), 10), axis=0)  # a vertex belongs to 2+ facets
+        if len(points) < 3:
+            continue
+        center_pt = points.mean(axis=0)
+        order = np.argsort(np.arctan2(points[:, 1] - center_pt[1], points[:, 0] - center_pt[0]))
+        points = points[order]
+        if _polygon_area(points) > tol:  # drop zero-width slivers (ties on a boundary)
+            domain_vertices[entry] = points
 
     return domain_vertices
 
@@ -214,26 +229,29 @@ def read_chemical_potential(path):
     return input_config["chemical_potential"]
 
 
-def get_ref_potential(mu, atoms: Atoms, n1, n2):
-    """
-    Args:
-        atoms (ase.Atoms):
+def read_substrate_elements(path):
+    """Optional ``substrate_elements`` list of the Gcbh input file (``None`` if absent)."""
+    with open(path, "r", encoding="utf-8") as f:
+        return (yaml.safe_load(f) or {}).get("substrate_elements")
+
+
+def get_ref_potential(mu, atoms: Atoms, n1, n2, fixed_elements=None):
+    """Split the reservoir term for a two-species phase diagram.
+
     Returns:
-        float: total ref value to substract
+        tuple: (sum_s n_s mu_s over all species except n1, n2 ; slope n1 ; slope n2), so that
+        ``Omega(mu1, mu2) = E - ref_sum - slope1 * mu1 - slope2 * mu2``. The reservoir species
+        must be linearly independent, otherwise the slopes are not unique.
     """
     if n1 not in mu or n2 not in mu:
         raise RuntimeError(f"{n1} or {n2} not in mu")
-    formula = atoms.get_chemical_formula()
-    ref_sum = 0
-    ref_coeff = get_ref_coeff(mu, formula)
-    for key, value in mu.items():
-        if key not in [n1, n2]:
-            ref_sum += ref_coeff[key] * value
-        elif key == n1:
-            n1_slope = ref_coeff[key]
-        elif key == n2:
-            n2_slope = ref_coeff[key]
-    return ref_sum, n1_slope, n2_slope
+    if n1 == n2:
+        raise ValueError("The two phase diagram axes must be different species")
+    ref_coeff = get_ref_coeff(
+        mu, atoms.get_chemical_formula(), fixed_elements=fixed_elements, require_independent=True
+    )
+    ref_sum = sum(ref_coeff[key] * value for key, value in mu.items() if key not in (n1, n2))
+    return ref_sum, ref_coeff[n1], ref_coeff[n2]
 
 
 def get_vib_correction(atoms: Atoms, vib_corrections: dict) -> float:
@@ -302,35 +320,79 @@ def check_energy_outliers(entries: list[PhaseEntry], threshold: float = 1.5) -> 
         print("No energy outliers detected.")
 
 
+class SkipCalculation(Exception):
+    """A calculation folder must not enter a phase diagram (reason in the message)."""
+
+
+def read_finished_calculation(root, file_type=("OSZICAR", "CONTCAR"), max_fmax=None):
+    """Read ``(atoms, energy)`` of one calculation folder, or raise :class:`SkipCalculation`.
+
+    The energy is the FINAL one (it belongs to the stored structure). A folder is rejected if
+    ``gg_status.json`` (written by ``Gcbh``) says it did not converge, if the energy is not finite,
+    or, when ``max_fmax`` is given and the log has an fmax column, if the last fmax exceeds it.
+    """
+    en_path, st_path = os.path.join(root, file_type[0]), os.path.join(root, file_type[1])
+    status_path = os.path.join(root, STATUS_FILE_NAME)
+    if os.path.isfile(status_path):
+        with open(status_path, "r", encoding="utf-8") as f:
+            status = json.load(f).get("status")
+        if status != "converged":
+            raise SkipCalculation(f"status is '{status}'")
+    fmax = None
+    if file_type[0] == "OSZICAR":
+        energy = extract_final_energy_from_oszicar(en_path)
+    elif file_type[0].endswith(".log"):
+        energy, fmax = parse_ase_log(en_path)
+    else:
+        raise RuntimeError("Unsupported energy file type.")
+    if energy is None or not np.isfinite(energy):
+        raise SkipCalculation("no finite energy")
+    if max_fmax is not None and fmax is not None and fmax > max_fmax:
+        raise SkipCalculation(f"fmax {fmax:.3f} > {max_fmax}")
+    atoms = read(st_path, format="vasp")
+    if not np.all(np.isfinite(atoms.get_positions())):
+        raise SkipCalculation("non-finite positions")
+    return atoms, float(energy)
+
+
 def get_entries_from_folders(
     n1: str,
     n2: str,
-    base_folders=["./"],
+    base_folders=("./",),
     mu_path="./input.yaml",
-    file_type=["OSZICAR", "CONTCAR"],
+    file_type=("OSZICAR", "CONTCAR"),
     reference=None,
     vib_corrections=None,
     normalize_by: str = "area",
     area_plane: str = "xy",
+    max_fmax: Optional[float] = None,
 ):
     """
     Walk through subdirectories to collect entries, keeping only one per stoichiometry
-    (lowest energy) plus a reference.
+    (lowest energy) plus an optional reference.
 
     Args:
         n1, n2 (str): Labels for chemical potentials
         base_folder (str): Root directory for VASP runs
         mu_path (str): Path to YAML file with chemical potentials
         file_type (list): [energy file, structure file]
+        reference (float|None): Energy (in the chosen normalization) of an extra reference phase
+            with no exchanged species. ``0.0`` is a valid value; ``None`` adds nothing.
         vib_corrections (dict|None): Optional vibration correction modifiers.
         normalize_by (str): Normalization basis; either "area" or "atoms".
         area_plane (str): Plane used for area normalization (e.g., "xy", "yz", "xz").
+        max_fmax (float|None): Skip folders whose log reports a larger final fmax.
+
+    Failed, unconverged or non-finite calculations are skipped and counted in the printout.
 
     Returns:
-        List[Phasediagramentry]: Filtered entries
+        List[PhaseEntry]: Filtered entries
     """
     mu = read_chemical_potential(mu_path)
+    fixed = read_substrate_elements(mu_path)
+    get_ref_coeff(mu, "", require_independent=True)  # configuration error, not a per-folder one
     entries_by_stoich = {}
+    skipped = {}
 
     normalize_key = normalize_by.lower()
     if normalize_key not in {"area", "atoms"}:
@@ -349,35 +411,20 @@ def get_entries_from_folders(
             for root, _, files in os.walk(base_folder):
                 if file_type[0] not in files or file_type[1] not in files:
                     continue
-
-                contcar_path = os.path.join(root, file_type[1])
-                en_path = os.path.join(root, file_type[0])
-                # extract energy
-                if file_type[0] == "OSZICAR":
-                    energy = extract_lowest_energy_from_oszicar(en_path)
-                elif file_type[0].endswith(".log"):
-                    energy = extract_lowest_energy_from_outlog(en_path)
-                else:
-                    raise RuntimeError("Unsupported energy file type.")
-
-                if energy is None:
-                    progress.advance(scan_task)
+                progress.advance(scan_task)
+                try:
+                    atoms, energy = read_finished_calculation(root, file_type, max_fmax)
+                    norm_factor = (
+                        get_area(atoms, plane=area_plane) if normalize_key == "area" else len(atoms)
+                    )
+                    if not norm_factor > 0:
+                        raise SkipCalculation("zero normalization (area or atom count)")
+                    ref_sum, n1_slope, n2_slope = get_ref_potential(mu, atoms, n1, n2, fixed)
+                except (SkipCalculation, ReferenceError) as exc:
+                    skipped[root] = str(exc)
                     continue
-
-                atoms = read(contcar_path, format="vasp")
-                if normalize_key == "area":
-                    norm_factor = get_area(atoms, plane=area_plane)
-                else:
-                    norm_factor = len(atoms)
-                    if norm_factor == 0:
-                        progress.advance(scan_task)
-                        continue
-
-                ref_sum, n1_slope, n2_slope = get_ref_potential(mu, atoms, n1, n2)
                 vib_corr = get_vib_correction(atoms, vib_corrections)
                 final_energy = (energy - ref_sum + vib_corr) / norm_factor
-                n1_slope = n1_slope / norm_factor
-                n2_slope = n2_slope / norm_factor
                 stoich_formula = atoms.get_chemical_formula()
                 entry_id = (
                     os.path.basename(root).replace("/", "_") + "_" + str(stoich_formula)
@@ -385,25 +432,25 @@ def get_entries_from_folders(
                 new_entry = PhaseEntry(
                     enid=entry_id,
                     energy=final_energy,
-                    n1=n1_slope,
-                    n2=n2_slope,
+                    n1=n1_slope / norm_factor,
+                    n2=n2_slope / norm_factor,
                     stoich=stoich_formula,
                 )
 
                 existing = entries_by_stoich.get(new_entry.stoich)
-                if existing is None:
+                if existing is None or new_entry.energy < existing.energy:
                     entries_by_stoich[new_entry.stoich] = new_entry
-                elif new_entry.energy < existing.energy:
-                    entries_by_stoich[new_entry.stoich] = new_entry
-
-                progress.advance(scan_task)
 
         entries = list(entries_by_stoich.values())
 
-    # always include a zero-energy reference
-    if reference:
-        ref_entry = PhaseEntry(enid="Reference", energy=reference, n1=0.0, n2=0.0)
-        entries.append(ref_entry)
+    if skipped:
+        print(f"Skipped {len(skipped)} calculation(s) (failed / unconverged / unusable):")
+        for root, reason in sorted(skipped.items())[:20]:
+            print(f"  - {root}: {reason}")
+
+    # optional reference phase; 0.0 is a legitimate value
+    if reference is not None:
+        entries.append(PhaseEntry(enid="Reference", energy=float(reference), n1=0.0, n2=0.0))
     print(f"Number of unique entries found: {len(entries)}")
 
     # Check for energy outliers
@@ -417,7 +464,7 @@ def save_entries(entries, filename: str):
     Save a list of PhaseEntry objects to a JSON file.
     """
     data = [asdict(entry) for entry in entries]
-    os.makedirs(os.path.dirname(filename), exist_ok=True)
+    os.makedirs(os.path.dirname(filename) or ".", exist_ok=True)
     with open(filename, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
 
@@ -445,6 +492,8 @@ def plot_phase_diagram_from_run(
     vib_corrections: Optional[dict] =None,
     normalize_by: Optional[str] = "area",
     area_plane: Optional[str] = "xy",
+    reference: Optional[float] = None,
+    max_fmax: Optional[float] = None,
 ):
     """
     Generate and plot a phase diagram from relaxed structures.
@@ -468,6 +517,8 @@ def plot_phase_diagram_from_run(
         vib_corrections (dict, optional): Vibration correction modifiers
         normalize_by (str, optional): Normalize by "area" (default) or "atoms".
         area_plane (str, optional): Plane for area normalization, default "xy".
+        reference (float, optional): Energy of an extra reference phase (0.0 is valid).
+        max_fmax (float, optional): Skip folders whose log reports a larger final fmax.
 
     Returns:
         None: Saves phase diagram plot and entries JSON file
@@ -499,6 +550,8 @@ def plot_phase_diagram_from_run(
             vib_corrections=vib_corrections,
             normalize_by=normalize_by,
             area_plane=area_plane,
+            reference=reference,
+            max_fmax=max_fmax,
         )
         json_path = os.path.join("./", f"entries_{n1}_{n2}.json")
         save_entries(entries, json_path)
