@@ -25,7 +25,8 @@ Starting points measured in Phase 1 (110-atom Pt slab + O): atoms→graph ≈ 15
 isomorphism between *symmetric* slab graphs can take seconds (VF2), the old degree-sequence hash sent most
 candidates there. The graph archive is a Python list inside a pickle written at every step.
 
-### P2.1 Indexed graph fingerprints and geometry-aware uniqueness — index done in 0.3.0, geometry-aware part open
+### P2.1 Indexed graph fingerprints and geometry-aware uniqueness — index done in 0.3.0, geometry-aware part done in 0.5.0 (opt-in)
+* **Result (0.5.0)**: sorted-pair-distance descriptor, labelled benchmark with symmetry twins: post-relaxation false merge 5.8 % -> 0.0 %, false split 1.6 % -> 0.1 %; see `docs/research/phase_a.md`. Still open: other systems/calculators, SOAP comparison, making it the default.
 * **Status**: fingerprints are indexed (dict lookup, lazy graph rebuild). Measured: no speedup below ~10³ minima because per-query cost is computing the proposal's own WL hash; a cheaper first-level fingerprint and the geometric signature remain to be tried.
 * **Hypothesis**: a dict from WL-fingerprint to graphs, plus a cheap geometric signature (sorted bond lengths / adsorption-site
   descriptors) to split topologically identical but physically distinct structures (fcc vs. hcp, tilted vs. upright), removes
@@ -94,7 +95,8 @@ candidates there. The graph archive is a Python list inside a pickle written at 
 
 ## Phase 4 — Original research
 
-### P4.1 Adaptive modifier selection (multi-armed bandits)
+### P4.1 Adaptive modifier selection (multi-armed bandits) — implemented as experimental policies in 0.5.0; no improvement shown yet
+* **Result (0.5.0)**: UCB, Thompson and contextual Thompson vs the x1.05 heuristic, 12 seeds, 4000 evaluations, EMT: no significant difference; cost-aware reward significantly worse (`docs/research/phase_a.md`). Open: reward ablations, more seeds, EXP3.
 * **Hypothesis**: replacing the heuristic ×1.05 weight update by a bandit (Thompson sampling / EXP3) with reward = Ω improvement or novelty per calculator call
   reduces calls to reach the best Ω.
 * **Baseline**: fixed uniform weights and the current `update_modifier_weights`.

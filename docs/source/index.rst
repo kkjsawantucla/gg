@@ -11,6 +11,8 @@ g(raph)-g(cbh) Documentation
 
    installation
    GCBH
+   policies
+   uniqueness
    science
    sites
    modifiers
