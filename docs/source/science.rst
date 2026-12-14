@@ -46,8 +46,8 @@ diagrams (:mod:`gg.phase_diag`) or free-energy corrections, not as a thermodynam
 Graph filter and the minimum archive
 ------------------------------------
 
-A proposal whose graph is isomorphic (``graph_method``) to a graph in the archive is not relaxed again. The archive holds
-graphs of **successfully relaxed** structures (proposal and relaxed graph); failed or unconverged relaxations are only
+A proposal whose graph is isomorphic (``graph_method``) to a graph in the archive is not relaxed again. The archive (``minima.jsonl``/``minima.traj``, indexed by fingerprint) holds
+**successfully relaxed** structures (proposal and relaxed graph); failed or unconverged relaxations are only
 logged, so a structural class is never excluded because one relaxation failed. Geometric moves (``Rattle``, ``Translate``) keep
 the bond graph and therefore bypass the filter (``graph_filter = False``); their result is still compared by its energy.
 

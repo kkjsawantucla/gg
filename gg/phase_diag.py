@@ -355,6 +355,87 @@ def read_finished_calculation(root, file_type=("OSZICAR", "CONTCAR"), max_fmax=N
     return atoms, float(energy)
 
 
+def _make_entry(atoms, energy, label, mu, fixed, n1, n2, normalize_key, area_plane, vib_corrections):
+    """PhaseEntry of one finished calculation: Omega0 = (E - sum_{s != n1,n2} n_s mu_s + E_vib)
+    and slopes n1, n2, all divided by the same normalization (area or atom count)."""
+    norm_factor = get_area(atoms, plane=area_plane) if normalize_key == "area" else len(atoms)
+    if not norm_factor > 0:
+        raise SkipCalculation("zero normalization (area or atom count)")
+    ref_sum, n1_slope, n2_slope = get_ref_potential(mu, atoms, n1, n2, fixed)
+    vib_corr = get_vib_correction(atoms, vib_corrections)
+    stoich = atoms.get_chemical_formula()
+    return PhaseEntry(
+        enid=label.replace("/", "_") + "_" + str(stoich),
+        energy=(energy - ref_sum + vib_corr) / norm_factor,
+        n1=n1_slope / norm_factor,
+        n2=n2_slope / norm_factor,
+        stoich=stoich,
+    )
+
+
+def _keep_lowest(entries_by_stoich, entry):
+    existing = entries_by_stoich.get(entry.stoich)
+    if existing is None or entry.energy < existing.energy:
+        entries_by_stoich[entry.stoich] = entry
+
+
+def _finish_entries(entries_by_stoich, reference, skipped):
+    entries = list(entries_by_stoich.values())
+    if skipped:
+        print(f"Skipped {len(skipped)} calculation(s) (failed / unconverged / unusable):")
+        for root, reason in sorted(skipped.items())[:20]:
+            print(f"  - {root}: {reason}")
+    # optional reference phase; 0.0 is a legitimate value
+    if reference is not None:
+        entries.append(PhaseEntry(enid="Reference", energy=float(reference), n1=0.0, n2=0.0))
+    print(f"Number of unique entries found: {len(entries)}")
+    check_energy_outliers(entries)
+    return entries
+
+
+def get_entries_from_archive(
+    n1: str,
+    n2: str,
+    archive_path="minima",
+    mu_path="./input.yaml",
+    reference=None,
+    vib_corrections=None,
+    normalize_by: str = "area",
+    area_plane: str = "xy",
+):
+    """Same entries as :func:`get_entries_from_folders`, read from the minima archive written by
+    ``Gcbh`` (``minima.jsonl`` / ``minima.traj``) instead of walking calculation folders.
+
+    Only converged minima with a finite grand potential are in the archive, so no further status
+    filtering is needed.
+    """
+    # imported here: archive pulls in the graph code, which phase diagrams otherwise do not need
+    from gg.archive import MinimaArchive  # pylint: disable=import-outside-toplevel
+
+    mu = read_chemical_potential(mu_path)
+    fixed = read_substrate_elements(mu_path)
+    get_ref_coeff(mu, "", require_independent=True)
+    normalize_key = normalize_by.lower()
+    if normalize_key not in {"area", "atoms"}:
+        raise ValueError('normalize_by must be either "area" or "atoms".')
+    archive = MinimaArchive.open_readonly(archive_path)
+    entries_by_stoich, skipped = {}, {}
+    for record in archive.records:
+        if record.get("energy") is None or not np.isfinite(record["energy"]):
+            continue
+        label = os.path.basename(record.get("folder") or f"record_{record['id']}")
+        try:
+            new_entry = _make_entry(
+                archive.structure(record), record["energy"], label, mu, fixed, n1, n2,
+                normalize_key, area_plane, vib_corrections,
+            )
+        except (SkipCalculation, ReferenceError) as exc:
+            skipped[label] = str(exc)
+            continue
+        _keep_lowest(entries_by_stoich, new_entry)
+    return _finish_entries(entries_by_stoich, reference, skipped)
+
+
 def get_entries_from_folders(
     n1: str,
     n2: str,
@@ -414,49 +495,16 @@ def get_entries_from_folders(
                 progress.advance(scan_task)
                 try:
                     atoms, energy = read_finished_calculation(root, file_type, max_fmax)
-                    norm_factor = (
-                        get_area(atoms, plane=area_plane) if normalize_key == "area" else len(atoms)
+                    new_entry = _make_entry(
+                        atoms, energy, os.path.basename(root), mu, fixed, n1, n2,
+                        normalize_key, area_plane, vib_corrections,
                     )
-                    if not norm_factor > 0:
-                        raise SkipCalculation("zero normalization (area or atom count)")
-                    ref_sum, n1_slope, n2_slope = get_ref_potential(mu, atoms, n1, n2, fixed)
                 except (SkipCalculation, ReferenceError) as exc:
                     skipped[root] = str(exc)
                     continue
-                vib_corr = get_vib_correction(atoms, vib_corrections)
-                final_energy = (energy - ref_sum + vib_corr) / norm_factor
-                stoich_formula = atoms.get_chemical_formula()
-                entry_id = (
-                    os.path.basename(root).replace("/", "_") + "_" + str(stoich_formula)
-                )
-                new_entry = PhaseEntry(
-                    enid=entry_id,
-                    energy=final_energy,
-                    n1=n1_slope / norm_factor,
-                    n2=n2_slope / norm_factor,
-                    stoich=stoich_formula,
-                )
+                _keep_lowest(entries_by_stoich, new_entry)
 
-                existing = entries_by_stoich.get(new_entry.stoich)
-                if existing is None or new_entry.energy < existing.energy:
-                    entries_by_stoich[new_entry.stoich] = new_entry
-
-        entries = list(entries_by_stoich.values())
-
-    if skipped:
-        print(f"Skipped {len(skipped)} calculation(s) (failed / unconverged / unusable):")
-        for root, reason in sorted(skipped.items())[:20]:
-            print(f"  - {root}: {reason}")
-
-    # optional reference phase; 0.0 is a legitimate value
-    if reference is not None:
-        entries.append(PhaseEntry(enid="Reference", energy=float(reference), n1=0.0, n2=0.0))
-    print(f"Number of unique entries found: {len(entries)}")
-
-    # Check for energy outliers
-    check_energy_outliers(entries)
-
-    return entries
+    return _finish_entries(entries_by_stoich, reference, skipped)
 
 
 def save_entries(entries, filename: str):
@@ -494,6 +542,7 @@ def plot_phase_diagram_from_run(
     area_plane: Optional[str] = "xy",
     reference: Optional[float] = None,
     max_fmax: Optional[float] = None,
+    archive: Optional[str] = None,
 ):
     """
     Generate and plot a phase diagram from relaxed structures.
@@ -519,6 +568,8 @@ def plot_phase_diagram_from_run(
         area_plane (str, optional): Plane for area normalization, default "xy".
         reference (float, optional): Energy of an extra reference phase (0.0 is valid).
         max_fmax (float, optional): Skip folders whose log reports a larger final fmax.
+        archive (str, optional): Base name of a minima archive (e.g. ``"minima"``): read the
+            minima from it instead of walking ``base_folders``.
 
     Returns:
         None: Saves phase diagram plot and entries JSON file
@@ -540,6 +591,12 @@ def plot_phase_diagram_from_run(
     if read_from_file and os.path.isfile(read_from_file):
         print(f"Reading from {read_from_file}")
         entries = load_entries(read_from_file)
+    elif archive:
+        entries = get_entries_from_archive(
+            n1, n2, archive_path=archive, mu_path=mu_path, reference=reference,
+            vib_corrections=vib_corrections, normalize_by=normalize_by, area_plane=area_plane,
+        )
+        save_entries(entries, os.path.join("./", f"entries_{n1}_{n2}.json"))
     else:
         entries = get_entries_from_folders(
             n1,

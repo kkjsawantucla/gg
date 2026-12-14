@@ -41,7 +41,9 @@ from gg.utils import (
     extract_final_energy_from_oszicar,
     extract_final_energy_from_outlog,
 )
-from gg.utils_graph import atoms_to_graph, is_unique_graph
+from gg.utils_graph import atoms_to_graph
+from gg.archive import MinimaArchive
+from gg import __version__
 from gg.logo import logo
 from gg.predefined_sites import FlexibleSites
 from gg.modifiers import Remove
@@ -55,7 +57,7 @@ CHECKPOINT_VERSION = 2
 # re-read from the input file on restart.
 STATE_KEYS = (
     "energy", "fe", "fe_min", "no_impr_step", "nsteps", "mod_weights", "graphs", "acc_hist",
-    "temp", "opt_on", "n_failed", "failures", "n_traj", "n_lm", "seed",
+    "temp", "opt_on", "n_failed", "failures", "n_traj", "n_lm", "seed", "n_archive", "n_struct",
 )
 
 
@@ -263,6 +265,23 @@ class Gcbh(Dynamics):
         n_lm = self.c["n_lm"] if loaded and not legacy else None
         self.lm_trajectory = self._open_traj("local_minima.traj", atoms, n_lm)
         self.traj = self._open_traj(trajectory, atoms, n_traj)
+        # Archive of relaxed minima + indexed graph fingerprints (visited-structure filter)
+        self.archive = MinimaArchive(
+            "minima",
+            self._make_graph,
+            {
+                "max_bond": self.c["max_bond"],
+                "max_bond_ratio": self.c["max_bond_ratio"],
+                "method": self.c["graph_method"],
+                "depth": self.c["graph_depth"],
+                "check_graphs": self.c["check_graphs"],
+            },
+            n_records=self.c["n_archive"] if loaded else None,
+            n_structures=self.c["n_struct"] if loaded else None,
+        )
+        if loaded and self.c["n_archive"] is None and self.c["graphs"]:
+            self.archive.legacy_graphs = self.c["graphs"]  # visited graphs of an older checkpoint
+        self._sync_archive_counts()
         if legacy:  # old checkpoints carry no image counters: adopt what is on disk
             for key, path in (("n_traj", trajectory), ("n_lm", "local_minima.traj")):
                 with Trajectory(path) as t:
@@ -287,13 +306,26 @@ class Gcbh(Dynamics):
                 "nsteps": 0,
                 "mod_weights": {},
                 "opt_on": -1,  # >=0 while a relaxation is running
-                "graphs": [],  # graphs of successfully relaxed structures (never failed ones)
+                "graphs": [],  # legacy (pre-archive) checkpoints only; see self.archive
+                "n_archive": None,  # records / structures of minima.jsonl|traj at the checkpoint
+                "n_struct": None,
                 "n_failed": 0,
                 "failures": [],  # last diagnostics of failed/unconverged relaxations
                 "n_traj": 0,
                 "n_lm": 0,
             }
         )
+
+    def _sync_archive_counts(self):
+        self.c["n_archive"], self.c["n_struct"] = len(self.archive), self.archive.n_structures
+
+    def _archive_add(self, atoms, kind="minimum", **meta):
+        record = self.archive.add(
+            atoms, kind=kind, step=self.c["nsteps"], seed=self.c["seed"],
+            calculator=type(self.calc).__name__, gg=__version__, **meta,
+        )
+        self._sync_archive_counts()
+        return record
 
     def _open_traj(self, path, atoms, n_keep):
         if os.path.exists(path):
@@ -610,7 +642,7 @@ class Gcbh(Dynamics):
             self.c["fe_min"] = self.c["fe"]
             self.c["energy"] = 0
             self.c["nsteps"] += 1
-            self.append_graph(self.atoms, unique_method=self.c["graph_method"])
+            self._archive_add(self.atoms, kind="initial", energy=None, omega=None, accepted=True)
             self.traj.write(self.atoms, energy=0)
             self.lm_trajectory.write(self.atoms, energy=0, accept=1)
             self.c["n_traj"] += 1
@@ -632,7 +664,10 @@ class Gcbh(Dynamics):
         self.c["opt_on"] = -1
         self.c["nsteps"] += 1
         formula = self.atoms.get_chemical_formula()
-        self.append_graph(self.atoms, unique_method=self.c["graph_method"])
+        self._archive_add(
+            self.atoms, kind="initial", energy=en, omega=self.c["fe"], accepted=True,
+            folder=os.path.join(self.opt_folder, "opt_0"),
+        )
         self.traj.write(self.atoms, energy=en)
         self.lm_trajectory.write(self.atoms, energy=en, accept=1)
         self.c["n_traj"] += 1
@@ -701,9 +736,9 @@ class Gcbh(Dynamics):
 
                 # Proposal filter: skip candidates whose graph equals a previously RELAXED one.
                 # Geometric moves (Rattle, Translate) keep the graph and opt out via graph_filter.
-                proposal_graph = None
+                proposal_graph = proposal = None
                 if self.c["check_graphs"]:
-                    proposal_graph = self._make_graph(newatoms)
+                    proposal_graph, proposal = self._make_graph(newatoms), newatoms.copy()
                     if getattr(
                         self.structure_modifiers[modifier_name], "graph_filter", True
                     ) and not self._is_new(proposal_graph):
@@ -721,10 +756,9 @@ class Gcbh(Dynamics):
                     continue
 
                 self.logtxt(f"Optimization Done with E = {result.energy:.2f}")
-                if self.c["check_graphs"]:  # only successful relaxations enter the archive
-                    self._register(proposal_graph)
-                    self.append_graph(result.atoms, unique_method=self.c["graph_method"])
-                self.accepting_new_structures(result.atoms, modifier_name, result.energy)
+                self.accepting_new_structures(
+                    result.atoms, modifier_name, result.energy, proposal=proposal, proposal_graph=proposal_graph
+                )
                 self.c["opt_on"] = -1  # switch off the optimization status
                 self.c["nsteps"] += 1
                 self.dump(self.status_file)  # one atomic checkpoint per completed step
@@ -756,8 +790,13 @@ class Gcbh(Dynamics):
             f'Relaxation {result.status} at step {self.c["nsteps"]} ({modifier_name}): {result.message}'
         )
 
-    def accepting_new_structures(self, newatoms: Atoms, modifier_name: str, en):
-        """Metropolis step on the TOTAL grand potential of a successfully relaxed structure."""
+    def accepting_new_structures(
+        self, newatoms: Atoms, modifier_name: str, en, proposal: Atoms = None, proposal_graph=None
+    ):
+        """Metropolis step on the TOTAL grand potential of a successfully relaxed structure.
+
+        The minimum (and the proposal it came from) is archived whatever the decision, so the
+        visited-structure filter knows it; only successful relaxations ever get here."""
         assert newatoms is not None and en is not None
         fn = self.grand_potential(newatoms, en)  # Free_energy_new (eV, total)
         delta = fn - self.c["fe"]
@@ -797,6 +836,10 @@ class Gcbh(Dynamics):
             self.logtxt(
                 f'Rejected, F(old)={old} F(new)={self._fmt_f(fn, newatoms)} dF={delta:.4f} eV at step {self.c["nsteps"]}'
             )
+        self._archive_add(
+            relaxed, energy=en, omega=fn, accepted=accept, modifier=modifier_name, proposal=proposal,
+            proposal_graph=proposal_graph, folder=os.path.join(self.opt_folder, f'opt_{self.c["nsteps"]}'),
+        )
         self._write_minimum(relaxed, en, accept)
 
         self.adjust_temp(int_accept)
@@ -957,27 +1000,21 @@ class Gcbh(Dynamics):
         )
 
     def _is_new(self, graph, unique_method=None) -> bool:
-        return is_unique_graph(
-            graph,
-            self.c["graphs"],
-            comp_type=unique_method or self.c["graph_method"],
-            depth=self.c["graph_depth"],
+        """True if no archived structure (relaxed minimum or proposal that was relaxed) has an
+        equivalent graph. Indexed by fingerprint; see :class:`gg.archive.MinimaArchive`."""
+        return self.archive.is_new(
+            graph, unique_method or self.c["graph_method"], self.c["graph_depth"]
         )
 
-    def _register(self, graph, unique_method=None) -> bool:
-        """Add ``graph`` to the archive of visited (relaxed) structures if it is new."""
-        if self._is_new(graph, unique_method):
-            self.logtxt(f"Add graph step:{self.c['nsteps']} and graph loc:{len(self.c['graphs'])}")
-            self.c["graphs"].append(graph)
-            return True
-        return False
-
     def append_graph(self, atoms, unique_method="fullgraph"):
-        """Register the graph of ``atoms`` as visited. Returns True if it was new
+        """Register ``atoms`` as a visited candidate (no energy). Returns True if it was new
         (always True when ``check_graphs`` is off)."""
         if not self.c["check_graphs"]:
             return True
-        return self._register(self._make_graph(atoms), unique_method)
+        if not self._is_new(self._make_graph(atoms), unique_method):
+            return False
+        self._archive_add(atoms, kind="candidate")
+        return True
 
     def add_delete_gas(self, gas_species=None, max_bond=2):
         """

@@ -186,6 +186,11 @@ def _equivalent(g1: Graph, g2: Graph, unique_method, depth: int) -> bool:
     return compare_subgraph_uniqueness(g1, g2, center_symbol=unique_method, depth=depth)
 
 
+# public names for the archive
+graph_fingerprint = _fingerprint
+graphs_equivalent = _equivalent
+
+
 def get_unique_graph_indexes(
     graph_list: list, unique_method: str = "fullgraph", depth: int = 3
 ) -> list:
