@@ -52,12 +52,6 @@ def make(config=CONFIG, restart=False, optimizer=BFGS, modifiers=("add", "remove
     return bh
 
 
-@pytest.fixture
-def workdir(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    return tmp_path
-
-
 def fingerprint(bh):
     return (bh.c["nsteps"], round(bh.c["fe"], 10), round(bh.c["fe_min"], 10), round(bh.c["temp"], 10),
             tuple(np.round(bh.atoms.positions, 8).ravel()), len(bh.archive), bh.c["no_impr_step"],

@@ -13,7 +13,6 @@ Grand-canonical presets change the composition (check it against your reservoirs
 composition-conserving presets set ``composition: {conserve: true}``.
 """
 
-from typing import Optional
 from ase.data import chemical_symbols
 from gg.config import register_preset
 
@@ -123,7 +122,7 @@ def schottky(cation, anion, n_anions=2, n_cations=1, select=None, bonded=True, m
     (stoichiometric unit; the reservoir accounting is left to ``Gcbh``)."""
     atoms = {f"M{i}": _atom(cation, select) for i in range(n_cations)}
     atoms.update({f"A{j}": _atom(anion, select) for j in range(n_anions)})
-    pairs = [[f"M0", f"A{j}"] for j in range(n_anions)] + [[f"M0", f"M{i}"] for i in range(1, n_cations)]
+    pairs = [["M0", f"A{j}"] for j in range(n_anions)] + [["M0", f"M{i}"] for i in range(1, n_cations)]
     pattern = {"atoms": atoms, "unique": True}
     if bonded:
         pattern["bonds"] = [p for p in pairs if p[1].startswith("A")]

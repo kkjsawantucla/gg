@@ -65,7 +65,7 @@ def test_add_CO(slab_with_multiple_co):
 
     # Check results
     assert isinstance(unique_structures, list), "Expected a list of unique structures"
-    assert len(unique_structures) == 24, "Expected 27 structures"
+    assert len(unique_structures) == 24, "Expected 24 structures"
     for structure in unique_structures:
         assert (
             len(slab_with_multiple_co) == len(structure) - 2
@@ -93,7 +93,7 @@ def test_add_CO_subgraphs(slab_with_multiple_co):
 
     # Check results
     assert isinstance(unique_structures, list), "Expected a list of unique structures"
-    assert len(unique_structures) == 24, "Expected 27 structures"
+    assert len(unique_structures) == 24, "Expected 24 structures"
     for structure in unique_structures:
         assert (
             len(slab_with_multiple_co) == len(structure) - 2

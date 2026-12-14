@@ -9,7 +9,7 @@ from ase.neighborlist import NeighborList, natural_cutoffs
 from gg.archive import MinimaArchive
 from gg.phase_diag import get_entries_from_archive, get_entries_from_folders
 from gg.utils_graph import atoms_to_graph, is_unique_graph
-from tests.test_gcbh_search import CONFIG, make, workdir  # noqa: F401  (fixture reuse)
+from tests.test_gcbh_search import make
 
 PARAMS = {"max_bond": 0, "max_bond_ratio": 1.2, "method": "fullgraph", "depth": 3, "check_graphs": True}
 

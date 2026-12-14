@@ -474,10 +474,6 @@ class Gcbh(Dynamics):
             self.logtxt(f"{key} weight = {value:.2f}")
         return True
 
-    def update_from_file(self, filename: str):
-        """Update run state from a checkpoint file"""
-        return self._load_checkpoint(filename)
-
     def logtxt(
         self,
         msg="",

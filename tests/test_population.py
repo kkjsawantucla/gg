@@ -1,9 +1,7 @@
 """Population layer: walker equivalence with Gcbh, pool determinism (in-process vs processes, resume),
 shared archive, elite diversity, restarts."""
-import json
 import os
 import numpy as np
-import pytest
 import yaml
 from ase.build import fcc111
 from ase.calculators.emt import EMT

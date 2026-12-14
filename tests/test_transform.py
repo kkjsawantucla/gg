@@ -179,7 +179,9 @@ def test_seeded_execution_is_deterministic(wet):
 def test_forward_and_reverse_and_print_movie(wet):
     m = mod([DISSOCIATE, ASSOCIATE])
     out = m.get_modified_atoms(wet)  # only the forward rule applies to intact water
-    assert m.get_modified_atoms(out) is not None
+    back = m.get_modified_atoms(out)  # ... and only the reverse rule to OH + H
+    o = back.get_chemical_symbols().index("O")
+    assert sum(back[n].symbol == "H" for n in connectivity_graph(back).neighbors(o)) == 2
     movie = TransformModifier(DISSOCIATE, named=NAMED, print_movie=True, unique=False).get_modified_atoms(wet)
     assert len(movie) >= 2 and m.graph_filter
     shake = TransformModifier({"pattern": {"atoms": {"O": "O"}},
@@ -247,7 +249,6 @@ def test_gcbh_runs_and_restarts_with_yaml_modifiers(tmp_path, monkeypatch):
         os.chdir("..")
         return bh.c["nsteps"], round(bh.c["fe"], 8), np.round(bh.atoms.positions, 6).tolist()
 
-    (tmp_path / "input.yaml").write_text(cfg.replace("mods.yaml", "../mods.yaml"))
     full = run(False, 4, "a")
     run(False, 2, "b")
     assert run(True, 2, "b") == full

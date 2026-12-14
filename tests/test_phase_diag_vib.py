@@ -1,4 +1,3 @@
-import os
 import yaml
 from ase import Atoms
 from gg.phase_diag import get_entries_from_folders

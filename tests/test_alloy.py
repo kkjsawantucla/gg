@@ -1,7 +1,6 @@
 """Alloy segregation / ordering and surface <-> subsurface migration presets."""
 from collections import Counter
 import numpy as np
-import pytest
 from ase.build import add_adsorbate, fcc111
 from ase.cluster import Octahedron
 from ase.constraints import FixAtoms

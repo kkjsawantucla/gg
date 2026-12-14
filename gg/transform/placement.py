@@ -68,7 +68,7 @@ def default_direction(ctx: Context, position=None) -> np.ndarray:
 def free_direction(ctx: Context, members, ignore=()) -> np.ndarray:
     """Direction pointing away from the graph neighbours of ``members`` (excluding ``ignore``):
     the normalised sum of neighbour->member vectors. Falls back to :func:`default_direction`."""
-    atoms, g = ctx.atoms, ctx.graph
+    g = ctx.graph
     members = list(members)
     center = site_center(ctx, members)
     total = np.zeros(3)

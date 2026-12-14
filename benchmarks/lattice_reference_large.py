@@ -39,7 +39,6 @@ def top_states(h, W, mu, top, chunk_bits=20):
         keep_o, keep_s = o[k], s[k]
 
     # fcc sites are the first m/2 entries of hollow_sites (shift k=1), hcp the rest
-    fcc = np.arange(m // 2)
     hcp_only = np.array([sum(1 << (m // 2 + i) for i in range(m // 2) if (x >> i) & 1) for x in range(2 ** (m // 2))], dtype=np.int64)
     merge(hcp_only)
     n_free = m - 1
