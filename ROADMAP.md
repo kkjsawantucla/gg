@@ -5,8 +5,10 @@
 * **Phase A (done, PR #48)**: geometry-aware uniqueness (`gg.descriptors`, `geometry:` config), modifier-policy interface
   (`gg.policies`, default unchanged and bit-identical), evaluation counters, benchmarks (`benchmarks/`), competitor audit
   (`docs/research/competitors.md`), results in `docs/research/phase_a.md`.
-* **Phase B (started)**: UCB/Thompson are in as experimental and did **not** beat the heuristic at 4000 evaluations (12 seeds);
-  contextual Thompson sampling is implemented and being benchmarked. Stagnation handling and novelty-driven selection are open.
+* **Phase B (mostly done)**: UCB + geometry-aware new-minimum reward beats the heuristic on the EMT Cu(111)+O/H benchmark
+  (-0.41 eV, 20 seeds; confirmed -0.63 eV on 20 fresh seeds); UCB/Thompson/contextual without `geometry` and `heuristic+geometry`
+  alone do not. Default stays `heuristic`. Stagnation restarts and a novelty reward term are implemented (restarts fired too
+  rarely to be tested). **Open**: a purely novelty-driven selector, site-level context, validation on a second system (Lennard-Jones/lattice gas) before any default change.
 * Phases C-E (population, surrogate, shared chemical-potential search) are not started.
 
 Phase 1 (this release, 0.2.0) made `gg` correct and reproducible: explicit relaxation outcomes, total-Ω Metropolis,
@@ -96,7 +98,7 @@ candidates there. The graph archive is a Python list inside a pickle written at 
 ## Phase 4 — Original research
 
 ### P4.1 Adaptive modifier selection (multi-armed bandits) — implemented as experimental policies in 0.5.0; no improvement shown yet
-* **Result (0.5.0)**: UCB, Thompson and contextual Thompson vs the x1.05 heuristic, 12 seeds, 4000 evaluations, EMT: no significant difference; cost-aware reward significantly worse (`docs/research/phase_a.md`). Open: reward ablations, more seeds, EXP3.
+* **Result (0.5.x)**: with the geometry-aware new-minimum reward UCB beats the x1.05 heuristic (see `docs/research/phase_a.md`, B2/B3); without geometry, and for Thompson/contextual variants, no significant difference; cost-aware reward significantly worse. Open: second benchmark system, EXP3.
 * **Hypothesis**: replacing the heuristic ×1.05 weight update by a bandit (Thompson sampling / EXP3) with reward = Ω improvement or novelty per calculator call
   reduces calls to reach the best Ω.
 * **Baseline**: fixed uniform weights and the current `update_modifier_weights`.
