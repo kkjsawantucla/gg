@@ -45,7 +45,7 @@ pip install -e ".[test]"
 pytest
 ~~~
 
-## What is new (next release): declarative chemical transformations
+## What is new in 0.6: declarative chemical transformations
 * **Atom selection language** (`gg.selection`): elements, tags, persistent ids, layers, exposure depth
   (surface / subsurface / bulk, also for particles), coordination, graph neighbourhoods, distances,
   coordinate ranges and Boolean combinations; regions are recomputed after reconstructions, and the
