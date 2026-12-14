@@ -31,3 +31,9 @@ a software-test model, not a validated description of O/H on Cu. "Best known" is
 * **Observation worth following up** (not a claim): geometry-aware flags lower the post-hoc duplicate rate of bandit runs from 0.23 to 0.08-0.10; the cost-aware reward drives selection to cheap moves (189 unique minima, poor Omega): cost normalisation as defined is harmful here.
 * **Limits**: one small system, EMT, 12 seeds, budget far from convergence (20000-evaluation reference runs still vary between 0.008 and 2.6 eV), chemical potentials chosen for ruggedness; descriptor and policy tests are CPU-only.
 * **Decision**: the default stays `heuristic`; UCB/Thompson remain experimental.
+
+## B1 Contextual Thompson sampling (experimental; same 12 seeds, budget and system; summary table now has 11 configurations)
+* **Hypothesis**: conditioning the modifier choice on (adsorbate-count bucket, stagnation flag) helps because the useful move differs with coverage.
+* **Result**: `ctx_thompson` 3.93 (vs heuristic 3.71; +0.22 [-0.11, +0.57], 4 wins/8 losses, p = 0.20); `ctx_thompson+geometry` 3.47 (-0.24 [-0.53, +0.05], 7/5, p = 0.27).
+  Neither is distinguishable from the heuristic. Context alone did not help; the geometry-aware variants look slightly better (UCB+geometry 3.43, ctx+geometry 3.47, both with CIs including 0) and have much lower duplicate rates (0.08-0.10 vs 0.22-0.29), which is consistent across three policies but remains unproven for Omega.
+* **Next experiment**: add the geometry flags to the *heuristic* with more seeds (heuristic+geometry was 3.80, so the effect is not simply geometry) and ablate the reward weights; with 12 seeds the detectable paired difference is ~0.3-0.5 eV.
