@@ -11,11 +11,11 @@ from numpy.linalg import norm
 import matplotlib.pyplot as plt
 from ase.data import covalent_radii, chemical_symbols
 from ase import Atoms
-from ase.neighborlist import NeighborList, natural_cutoffs
 from ase.data.colors import jmol_colors
 from ase.build import molecule
 from ase.collections import g2
 from gg.data import adsorbates
+from gg.graph import LEGACY_BOND_CAP, is_periodic_multi, structure_graph
 
 __author__ = "Kaustubh Sawant"
 
@@ -70,53 +70,34 @@ def are_points_collinear_with_tolerance(
 
 
 def atoms_to_graph(
-    atoms: Atoms, nl, max_bond: float = 0, max_bond_ratio: float = 0
+    atoms: Atoms, nl=None, max_bond: float = 0, max_bond_ratio: float = 0, bond_cap=LEGACY_BOND_CAP
 ) -> Graph:
-    """
-    Args:
-        atoms (ase.Atoms): an ase atoms object
-        nl (ase.nl): Ase neighborlist
-        max_bond (int, optional): . Defaults to 0.
-        max_bond_ratio (int, optional): . Defaults to 0.
+    """Historical-style bond graph (``"<symbol>_<index>"`` nodes), see :func:`gg.graph.structure_graph`.
 
-    Returns:
-       (Graph):
+    ``nl`` is accepted for backward compatibility and ignored: connectivity always comes from
+    the shared implementation in :mod:`gg.graph` (whose default ``bond_cap`` reproduces the
+    natural-cutoff ``NeighborList`` that callers used to pass). Small periodic cells no longer
+    raise; multi-image and self-image bonds are recorded as edge/node attributes.
     """
+    del nl
     if max_bond == 0 and max_bond_ratio == 0:
         raise RuntimeError("Please Specify bond information")
-    g = Graph()
-    for index, atom in enumerate(atoms):
-        index_n = []
-        if not g.has_node(node_symbol(atom)):
-            g.add_node(node_symbol(atom), index=atom.index, symbol=atom.symbol)
-        for neighbor, offset in zip(*nl.get_neighbors(index)):
-            atom2 = atoms[neighbor]
-            vector = atom.position - relative_position(atoms, neighbor, offset)
-            distance = np.linalg.norm(vector)
-            eqm_radii = covalent_radii[atom.number] + covalent_radii[atom2.number]
-            check = max(max_bond, eqm_radii * max_bond_ratio)
-            if distance > check:
-                continue
-            index_n.append(neighbor)
-            if not g.has_node(node_symbol(atom2)):
-                g.add_node(node_symbol(atom2), index=atom2.index, symbol=atom2.symbol)
-            if not g.has_edge(node_symbol(atom), node_symbol(atom2)):
-                g.add_edge(
-                    node_symbol(atom),
-                    node_symbol(atom2),
-                    weight=distance,
-                    weight2=vector,
-                    start=index,
-                )
-        if len(index_n) != len(set(index_n)):
-            raise RuntimeError(
-                "Two atoms connected multiple times! unit cell is too small to make graphs"
-            )
-    return g
+    return structure_graph(atoms, max_bond_ratio=max_bond_ratio, max_bond=max_bond, bond_cap=bond_cap)
 
 
 def get_wl_hash(graph: Graph, iterations: int = 3, node_attr: str = "symbol") -> str:
-    """Weisfeiler-Lehman hash (isomorphism invariant, deterministic across processes)."""
+    """Weisfeiler-Lehman hash (isomorphism invariant, deterministic across processes).
+
+    Graphs of small periodic cells (multi-image or self-image bonds, see :mod:`gg.graph`) also
+    hash the image multiplicities; for all other graphs the hash is the historical one.
+    """
+    if is_periodic_multi(graph):
+        h = graph.copy()
+        for _, data in h.nodes(data=True):
+            data["_k"] = f"{data[node_attr]}~{data.get('self_images', 0)}"
+        for _, _, data in h.edges(data=True):
+            data["_m"] = str(data.get("images", 1))
+        return weisfeiler_lehman_graph_hash(h, node_attr="_k", edge_attr="_m", iterations=iterations)
     return weisfeiler_lehman_graph_hash(graph, node_attr=node_attr, iterations=iterations)
 
 
@@ -413,12 +394,7 @@ def generate_centered_subgraphs(
             else:
                 raise RuntimeError("Cannot generate graphs")
 
-            # Make the ase.NeighborList
-            nl = NeighborList(
-                natural_cutoffs(atoms), self_interaction=False, bothways=True
-            )
-            nl.update(atoms)
-            subgraph = atoms_to_graph(atoms, nl, max_bond_ratio=1.2)
+            subgraph = atoms_to_graph(atoms, max_bond_ratio=1.2)
             graph = replace_subgraph_with_node(graph, subgraph, symbol)
 
     center_nodes = [
@@ -427,6 +403,7 @@ def generate_centered_subgraphs(
     subgraphs = []
     for node in center_nodes:
         sub = nx.ego_graph(graph, node, radius=depth)
+        sub.graph["periodic_multi"] = is_periodic_multi(graph)
         # rooted comparison: the centre must map onto a centre
         for n, data in sub.nodes(data=True):
             data["is_center"] = n == node
@@ -446,6 +423,12 @@ def _isomorphic(g1: Graph, g2: Graph, label: str = "symbol") -> bool:
     """
     if g1.number_of_nodes() != g2.number_of_nodes() or g1.number_of_edges() != g2.number_of_edges():
         return False
+    if is_periodic_multi(g1) or is_periodic_multi(g2):  # small cells: multiplicities must match
+        return GraphMatcher(
+            g1, g2,
+            node_match=lambda a, b: a[label] == b[label] and a.get("self_images", 0) == b.get("self_images", 0),
+            edge_match=lambda a, b: a.get("images", 1) == b.get("images", 1),
+        ).is_isomorphic()
     return nx.vf2pp_is_isomorphic(g1, g2, node_label=label)
 
 
@@ -484,6 +467,4 @@ def compare_fullgraph_uniqueness(
 
 def _process_single_atoms(atoms, max_bond, max_bond_ratio):
     """Atoms -> graph with the default neighbor list."""
-    nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
-    nl.update(atoms)
-    return atoms_to_graph(atoms, nl, max_bond=max_bond, max_bond_ratio=max_bond_ratio)
+    return atoms_to_graph(atoms, max_bond=max_bond, max_bond_ratio=max_bond_ratio)

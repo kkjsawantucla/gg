@@ -26,6 +26,7 @@ from gg import __version__
 from gg.descriptors import (
     descriptor_distance, rdf_descriptor, sorted_distance_descriptor, sorted_distance_metric,
 )
+from gg.graph import GRAPH_VERSION
 from gg.utils_graph import graph_fingerprint, graphs_equivalent
 
 FORMAT_VERSION = 1
@@ -58,7 +59,9 @@ class MinimaArchive:
         make_graph (callable): ``atoms -> networkx.Graph`` with the run's bond definition.
         graph_params (dict): everything the graph/fingerprint depends on (bond settings,
             ``method``, ``depth``); stored in the header. If it differs from an existing file the
-            stored fingerprints are ignored and recomputed from the structures.
+            stored fingerprints are ignored and recomputed from the structures. ``graph_version``
+            (:data:`gg.graph.GRAPH_VERSION`) is added automatically, so archives written by
+            gg < 0.7 keep their structures and records but their fingerprints are recomputed.
         n_records, n_structures (int, optional): counts from the checkpoint; the files are cut
             back to them. ``None`` starts a fresh archive (an existing one is moved aside).
         geometry (dict, optional): geometry-aware uniqueness, see :mod:`gg.descriptors`. Keys:
@@ -85,7 +88,9 @@ class MinimaArchive:
         self._geo = {}  # (kind, formula) -> [(structure index, descriptor)], built lazily
         self.meta_path, self.traj_path = f"{path}.jsonl", f"{path}.traj"
         self.make_graph = make_graph
-        self.params = dict(graph_params)
+        # The graph-definition version is part of the parameters: fingerprints written by another
+        # version are never reused (they are recomputed from the stored structures).
+        self.params = {**dict(graph_params), "graph_version": GRAPH_VERSION}
         self.records = []
         self._graphs = {}  # structure index -> graph (lazy cache)
         self._indexes = {}  # method key -> {fingerprint: [structure index]}
@@ -125,7 +130,8 @@ class MinimaArchive:
             raise FileNotFoundError(f"No archive {path}.jsonl")
         obj = cls.__new__(cls)
         obj.meta_path, obj.traj_path = f"{path}.jsonl", f"{path}.traj"
-        obj.make_graph, obj.params, obj._graphs, obj._indexes = make_graph, dict(graph_params or {}), {}, {}
+        obj.make_graph, obj._graphs, obj._indexes = make_graph, {}, {}
+        obj.params = {**dict(graph_params or {}), "graph_version": GRAPH_VERSION}
         obj.geometry, obj._geo = (dict(geometry) if geometry else None), {}
         obj._stored_fp_valid, obj._writer = False, None
         with open(obj.meta_path, "r", encoding="utf-8") as f:

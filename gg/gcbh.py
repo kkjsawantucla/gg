@@ -31,7 +31,6 @@ from ase.io.trajectory import Trajectory
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.optimize.optimize import Dynamics
 from ase.optimize import BFGS
-from ase.neighborlist import NeighborList, natural_cutoffs
 from gg.reference import ReferenceError, get_ref_coeff  # pylint: disable=redefined-builtin
 from gg.utils import (
     NoReasonableStructureFound,
@@ -1143,11 +1142,7 @@ class Gcbh(Dynamics):
 
     # ------------------------------------------------------------------ graph archive
     def _make_graph(self, atoms: Atoms):
-        nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
-        nl.update(atoms)
-        return atoms_to_graph(
-            atoms, nl, max_bond=self.c["max_bond"], max_bond_ratio=self.c["max_bond_ratio"]
-        )
+        return atoms_to_graph(atoms, max_bond=self.c["max_bond"], max_bond_ratio=self.c["max_bond_ratio"])
 
     def _is_new(self, graph, unique_method=None, atoms=None) -> bool:
         """True if no archived structure (relaxed minimum or proposal that was relaxed) has an

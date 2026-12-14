@@ -9,6 +9,7 @@ from ase.constraints import FixAtoms
 from ase.neighborlist import NeighborList, natural_cutoffs
 import networkx as nx
 from gg.utils_graph import atoms_to_graph
+from gg.graph import coordination
 
 try:
     from scipy.spatial import Voronoi
@@ -69,13 +70,8 @@ class Sites:
         Returns:
             _type_: _description_
         """
-        nl = NeighborList(
-            natural_cutoffs(atoms), self_interaction=self_interaction, bothways=bothways
-        )
-        nl.update(atoms)
-        g = atoms_to_graph(
-            atoms, nl, max_bond_ratio=self.max_bond_ratio, max_bond=self.max_bond
-        )
+        del self_interaction, bothways  # historical arguments; see gg.graph
+        g = atoms_to_graph(atoms, max_bond_ratio=self.max_bond_ratio, max_bond=self.max_bond)
         self.graph = g
         return self.graph
 
@@ -273,16 +269,13 @@ def get_surface_sites_by_coordination(
             raise RuntimeError(f"Incomplete max_coord: Missing {sym}")
 
     # Create the graph
-    nl = NeighborList(
-        natural_cutoffs(atoms), self_interaction=self_interaction, bothways=bothways
-    )
-    nl.update(atoms)
-    graph = atoms_to_graph(atoms, nl, max_bond_ratio=max_bond_ratio, max_bond=max_bond)
+    del self_interaction, bothways  # historical arguments; see gg.graph
+    graph = atoms_to_graph(atoms, max_bond_ratio=max_bond_ratio, max_bond=max_bond)
 
     # Calculate coordination numbers and filter surface sites
     sites = []
     for node in graph.nodes():
-        coord = len(list(graph[node]))  # Coordination number
+        coord = coordination(graph, node)  # periodic images counted
         index = graph.nodes[node]["index"]
         symbol = atoms[index].symbol
         diff_coord = max_coord[symbol] - coord
