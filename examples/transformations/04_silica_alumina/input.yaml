@@ -1,0 +1,9 @@
+temp: 800
+seed: 9
+fmax: 0.3
+stop_opt: 30
+stop_steps: 1000
+max_bond_ratio: 1.2
+chemical_potential: {H: -1.0}   # toy value for the bookkeeping calculator
+substrate_elements: [Al, Si, O]
+modifiers: transformations.yaml

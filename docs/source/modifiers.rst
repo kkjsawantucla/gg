@@ -9,6 +9,13 @@ The code provides basic modifiers as building blocks for more complex modifiers.
 
 Many modifiers support ``unique_method`` and ``unique_depth`` for controlling how duplicate structures are filtered.
 
+New chemical moves do not need a new class: describe them as declarative rules (:doc:`transformations`,
+:doc:`transformation_presets`). Every modifier on this page can also be created from YAML
+(``type: Add`` ...) and can take its sites from the selection language through
+:class:`gg.selection.SelectionSites` (:doc:`selection`). The ``TransformModifier`` produced by a rule
+is an ordinary modifier: it works with ``ModifierAdder``, the modifier policies, population walkers,
+checkpoints and the visited-structure filter.
+
 Faster proposals: ``lazy=True``
 -------------------------------
 

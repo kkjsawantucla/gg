@@ -35,31 +35,31 @@ Specification reference
 
 A dictionary with several keys means *all of them* (AND); a list means *any of them* (OR).
 
-====================================================  =====================================================
-Key                                                   Meaning
-====================================================  =====================================================
-``"all"`` / ``"none"``                                every / no atom
-``"name"``                                            a named selection (``named`` / YAML ``selections:``)
-``"@X"``                                              atom matched by pattern label ``X`` (transformations)
-``element: [Cu, Zn]``                                 chemical elements
-``index: [0, -1]``                                    current indices
-``id: [5, 9]``                                        persistent identifiers (``gg_id`` array)
-``tag: -1`` / ``tag: {min: 1}``                       ASE tags (value, list or range)
-``constrained: true``                                 atoms fixed by ``FixAtoms``
-``position: {z: [10, null]}``                         Cartesian ranges (``null`` = open)
-``fractional: {c: [0.5, 1]}``                         fractional-coordinate ranges
-``layer: {value: [1, 2], within: S, tol: 0.7}``       layers along ``axis`` (1 = top; ``from: bottom``)
-``depth: {value: 1, within: S}``                      exposure depth (1 = surface, 2 = subsurface ...)
-``surface / subsurface / bulk: S``                    depth 1 / 2 / >= 3 inside selection ``S``
-``coordination: {min, max, element, select}``         number of graph neighbours (optionally filtered)
-``neighbors: {of: S, hops: 1}``                       graph neighbourhood of ``S``
-``distance: {from: S, min, max}``                     minimum-image distance to the nearest atom of ``S``
-``line: {through: S, direction: a, width}``           atoms on a row through ``S`` (lattice-row moves)
-``fragment: {of: S, within: T}``                      atoms connected to ``S`` through atoms of ``T``
-``component: {within: S, min_size, max_size}``        connected fragments (molecules) inside ``S``
-``com: 0.5``                                          historical ``FlexibleSites`` centre-of-mass filter
-``and: [..]`` / ``or: [..]`` / ``not: S``             Boolean combinations
-====================================================  =====================================================
+===============================================  =====================================================
+Key                                              Meaning
+===============================================  =====================================================
+``"all"`` / ``"none"``                           every / no atom
+``"name"``                                       a named selection (``named`` / YAML ``selections:``)
+``"@X"``                                         atom matched by pattern label ``X`` (transformations)
+``element: [Cu, Zn]``                            chemical elements
+``index: [0, -1]``                               current indices
+``id: [5, 9]``                                   persistent identifiers (``gg_id`` array)
+``tag: -1`` / ``tag: {min: 1}``                  ASE tags (value, list or range)
+``constrained: true``                            atoms fixed by ``FixAtoms``
+``position: {z: [10, null]}``                    Cartesian ranges (``null`` = open)
+``fractional: {c: [0.5, 1]}``                    fractional-coordinate ranges
+``layer: {value: [1, 2], within: S, tol: 0.7}``  layers along ``axis`` (1 = top; ``from: bottom``)
+``depth: {value: 1, within: S}``                 exposure depth (1 = surface, 2 = subsurface ...)
+``surface / subsurface / bulk: S``               depth 1 / 2 / >= 3 inside selection ``S``
+``coordination: {min, max, element, select}``    number of graph neighbours (optionally filtered)
+``neighbors: {of: S, hops: 1}``                  graph neighbourhood of ``S``
+``distance: {from: S, min, max}``                minimum-image distance to the nearest atom of ``S``
+``line: {through: S, direction: a, width}``      atoms on a row through ``S`` (lattice-row moves)
+``fragment: {of: S, within: T}``                 atoms connected to ``S`` through atoms of ``T``
+``component: {within: S, min_size, max_size}``   connected fragments (molecules) inside ``S``
+``com: 0.5``                                     historical ``FlexibleSites`` centre-of-mass filter
+``and: [..]`` / ``or: [..]`` / ``not: S``        Boolean combinations
+===============================================  =====================================================
 
 A :class:`gg.sites.Sites` object or a function ``atoms -> indices`` is also accepted wherever a
 selection is expected.
@@ -93,8 +93,8 @@ ASE carries it through copies, deletions and sorting (``Gcbh`` re-sorts atoms ev
 receive fresh ones. Calculators that re-read structures from files (e.g. VASP CONTCAR) drop
 per-atom arrays; ids are then re-assigned.
 
-API
----
+Selection API
+-------------
 
 .. automodule:: gg.selection
     :members: select, parse_selection, SelectionSites, Context, ensure_ids, index_of_ids,

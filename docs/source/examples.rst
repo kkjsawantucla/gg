@@ -167,3 +167,41 @@ Reading POSCAR and applying add modifier
 
         atoms = read("POSCAR")
         add_atoms = addH2O.get_modified_atoms(atoms)
+
+
+Declarative transformations (``examples/transformations``)
+-----------------------------------------------------------
+
+Six runnable examples describe chemically complex systems only through YAML selections and
+transformations (no system-specific Python modifiers). Each ``run.py`` draws candidates from every
+modifier in seconds without a calculator; ``--steps N`` adds a short seeded Graph-GCBH run (EMT for
+the Cu/Pt/Au examples, a bookkeeping calculator elsewhere, which exercises the workflow only).
+
+1. ``01_Cu111_OH``: adsorption, H2O/OH dissociation and association, subsurface oxygen.
+2. ``02_CuZn_alloy``: segregation, substitution, surface-subsurface and surface-bulk exchange.
+3. ``03_CeO2_defects``: oxygen vacancies, refilling, vacancy migration, interstitials, Frenkel and Schottky defects.
+4. ``04_silica_alumina``: proton transfer and hydroxyl rearrangement on hydroxylated silica-alumina.
+5. ``05_ZnO_Cu_interface``: ZnO overlayer reconstruction and collective transformations on Cu.
+6. ``06_supported_PtAu``: chemical ordering and restructuring of a supported bimetallic particle.
+
+.. code-block:: bash
+
+    cd examples/transformations/03_CeO2_defects
+    python run.py -n 4            # candidates_<modifier>.traj for inspection with ase gui
+    python run.py --steps 5       # short search
+
+A fragment of ``01_Cu111_OH/transformations.yaml``:
+
+.. code-block:: yaml
+
+    selections:
+      substrate: {tag: {min: 1}}
+      adsorbate: {not: substrate}
+    modifiers:
+      H2O_dissociation:
+        rule:
+          pattern: {atoms: {O: {element: O, select: adsorbate}, H1: H, H2: H}, bonds: [[O, H1], [O, H2]]}
+          actions: [{move: {atom: H1, to: {type: adsorption, near: {atom: O, max: 4.0}}}}]
+          expect: {not_bonded: [[O, H1]], bonded: [[O, H2]]}
+          composition: {conserve: true}
+      O_down: {preset: surface_to_subsurface, element: O, select: adsorbate, host: substrate}

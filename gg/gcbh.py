@@ -338,6 +338,8 @@ class Gcbh(Dynamics):
         """
         from gg.config import build_modifiers, load_config  # pylint: disable=import-outside-toplevel
 
+        if isinstance(config, str) and not os.path.isabs(config) and not os.path.exists(config):
+            config = os.path.join(getattr(self, "_config_dir", os.getcwd()), config)  # next to input.yaml
         cfg = load_config(config)
         if "modifiers" not in cfg:
             cfg = {"modifiers": cfg}
@@ -398,6 +400,7 @@ class Gcbh(Dynamics):
         Args:
             config_file (str): yaml file of key inputs
         """
+        self._config_dir = os.path.dirname(os.path.abspath(config_file))
         with open(config_file, "r", encoding="utf-8") as f:
             input_config = yaml.safe_load(f) or {}
         unknown = sorted(set(input_config) - set(self.c))

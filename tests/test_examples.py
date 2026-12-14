@@ -1,0 +1,25 @@
+"""Smoke test: every declarative-transformation example generates valid candidates (no calculator)."""
+import glob
+import os
+import subprocess
+import sys
+import pytest
+
+ROOT = os.path.join(os.path.dirname(__file__), "..", "examples", "transformations")
+EXAMPLES = sorted(glob.glob(os.path.join(ROOT, "0*", "run.py")))
+
+
+@pytest.mark.parametrize("script", EXAMPLES, ids=[os.path.basename(os.path.dirname(e)) for e in EXAMPLES])
+def test_example_generates_candidates(script, tmp_path):
+    out = subprocess.run([sys.executable, script, "-n", "1", "--no-write"], cwd=tmp_path,
+                         capture_output=True, text=True, timeout=300, check=True).stdout
+    rows = [line.split() for line in out.splitlines() if line and not line.startswith(("modifier", "intact", "slab"))]
+    valid = [int(r[1]) for r in rows if len(r) > 1 and r[1].isdigit()]
+    assert valid and sum(valid) >= len(valid) // 2  # most modifiers find something to do
+
+
+def test_example_gcbh_run_with_emt(tmp_path):
+    script = os.path.join(ROOT, "01_Cu111_OH", "run.py")
+    out = subprocess.run([sys.executable, script, "-n", "1", "--no-write", "--steps", "2"], cwd=tmp_path,
+                         capture_output=True, text=True, timeout=300, check=True).stdout
+    assert "GCBH: 3 steps" in out

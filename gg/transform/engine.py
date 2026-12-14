@@ -125,6 +125,20 @@ class _State:
         self.changed.update(self.id_of(i) for i in indices)
 
 
+def cached_sites(state: "_State", spec: dict, element, ignore) -> list:
+    """``generate_sites`` with a per-proposal cache keyed on the current geometry and labels: retries
+    of the same (match, action) and other moving atoms (for void/vacancy sites) reuse the raw site
+    list exactly instead of recomputing tessellations."""
+    atoms = state.atoms
+    key = (atoms.positions.tobytes(), atoms.numbers.tobytes(), tuple(sorted(state.ctx().labels.items())))
+    store = state.rule.site_cache
+    if key not in store:
+        if len(store) > 64:
+            store.clear()
+        store[key] = {}
+    return generate_sites(state.ctx(), spec, element, ignore, state.rule.contact_error, cache=store[key])
+
+
 # ----------------------------------------------------------------------------- actions
 ACTIONS = {}
 
@@ -187,7 +201,7 @@ def _pick(positions, rng, what):
 def _add(state: _State, arg, rng):
     element = arg["element"]
     ctx = state.ctx()
-    pos = _pick(generate_sites(ctx, arg["to"], element, (), state.rule.contact_error), rng, f"adding {element}")
+    pos = _pick(cached_sites(state, arg["to"], element, ()), rng, f"adding {element}")
     tag = arg.get("tag", -1)
     if isinstance(tag, str):  # inherit the tag of a labelled atom
         tag = int(state.atoms.get_tags()[state.index(tag.lstrip("@"))])
@@ -304,7 +318,7 @@ def _move(state: _State, arg, rng):
     carry = _carried(state, arg, lead)
     ctx = state.ctx()
     element = state.atoms[lead].symbol
-    positions = generate_sites(ctx, arg["to"], element, [lead] + carry, state.rule.contact_error)
+    positions = cached_sites(state, arg["to"], element, [lead] + carry)
     order = rng.permutation(len(positions)) if positions else []
     _try_relocate(state, lead, carry, [positions[k] for k in order], arg.get("orient", "normal"), rng,
                   f"moving {arg['atom']}")
@@ -485,6 +499,7 @@ class Rule:
         self.max_matches = int(spec.get("max_matches", 5000))
         self.max_attempts = int(spec.get("max_attempts", 50))
         self.mu = spec.get("chemical_potential")
+        self.site_cache = {}  # see cached_sites; cleared at every proposal
         self.substrate_elements = spec.get("substrate_elements")
 
     def n_repeat(self, rng: np.random.Generator) -> int:
@@ -582,13 +597,14 @@ class TransformModifier(ParentModifier):
         rules: a rule specification (dict), a :class:`Rule`, or a list of them (e.g. forward and
             reverse). Each call tries the rules in random order and returns the first valid candidate.
         named (dict): named selections usable in patterns, sites and actions (e.g. ``substrate``).
-        max_bond_ratio, max_bond: connectivity criterion (see :mod:`gg.selection`).
+        max_bond_ratio (float): connectivity criterion (see :mod:`gg.selection`).
+        max_bond (float): connectivity criterion (see :mod:`gg.selection`).
         weight (float): modifier weight for ``Gcbh``.
         seed (int): private random stream (see :class:`~gg.modifiers.modifiers.ParentModifier`).
         print_movie (bool): return one candidate per match (all rules) instead of one random one.
         unique (bool): with ``print_movie``, keep only graph-unique candidates.
-        graph_filter (bool): may ``Gcbh`` discard proposals whose graph was visited. Default: True
-            unless every rule only displaces atoms.
+        graph_filter (bool): whether ``Gcbh`` may discard proposals whose graph was visited.
+            Default: True unless every rule only displaces atoms.
     """
 
     def __init__(
@@ -660,6 +676,8 @@ class TransformModifier(ParentModifier):
 
     def get_modified_atoms(self, atoms: Atoms):
         self.atoms = atoms
+        for rule in self.rules:
+            rule.site_cache.clear()
         if self.print_movie:
             return self._movie()
         reasons = []

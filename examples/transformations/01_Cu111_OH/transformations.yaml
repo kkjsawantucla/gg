@@ -1,0 +1,55 @@
+# Cu(111) + O/H: adsorption, dissociation, association and subsurface oxygen.
+# The substrate is defined by tags (ASE slab layers 1, 2, ...), never by element.
+graph: {max_bond_ratio: 1.2}
+selections:
+  substrate: {tag: {min: 1}}
+  adsorbate: {not: substrate}
+  top: {surface: substrate}
+
+modifiers:
+  add_O:                       # historical Add modifier, driven by a selection
+    type: Add
+    sites: top
+    ads: O
+    surf_coord: [3]
+    surf_sym: [Cu]
+    ads_id: [O]
+  add_H:
+    type: Add
+    sites: top
+    ads: H
+    surf_coord: [1, 3]
+    surf_sym: [Cu]
+    ads_id: [H]
+  remove_H:
+    type: Remove
+    sites: adsorbate
+    to_del: H
+  H2O_dissociation:            # H2O -> OH + H (forward) and OH + H -> H2O (reverse)
+    rule:
+      pattern: {atoms: {O: {element: O, select: adsorbate}, H1: H, H2: H}, bonds: [[O, H1], [O, H2]]}
+      actions:
+        - move: {atom: H1, to: {type: adsorption, near: {atom: O, max: 4.0}}}
+      expect: {not_bonded: [[O, H1]], bonded: [[O, H2]]}
+      composition: {conserve: true}
+    reverse:
+      pattern:
+        atoms: {O: {element: O, select: adsorbate}, H1: H, H2: {element: H, select: adsorbate}}
+        bonds: [[O, H1]]
+        not_bonded: [[O, H2]]
+        distances: [[O, H2, null, 4.5]]
+      actions: [{bond: {atom: H2, to: O}}]
+      expect: {bonded: [[O, H2]]}
+  OH_dissociation: {preset: dissociate, bond: [O, H], select: adsorbate}
+  O_H_association: {preset: associate, pair: [O, H], select: adsorbate}
+  O_down:                      # surface O -> subsurface void (tetrahedral or octahedral)
+    preset: surface_to_subsurface
+    element: O
+    select: {and: [adsorbate, {depth: {value: 1, within: all}}]}
+    host: substrate
+  O_up: {preset: subsurface_to_surface, element: O, select: {and: [adsorbate, {not: {depth: {value: 1, within: all}}}]}}
+  O_subsurface_insert:          # grand canonical: insert O directly between layers 1 and 2
+    preset: interstitial
+    element: O
+    host: substrate
+    within: {layer: {value: [1, 2], within: substrate}}

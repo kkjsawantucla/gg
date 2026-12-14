@@ -17,6 +17,23 @@
   (`docs/research/phase_c.md`). On the EMT Cu(111)+O/H slab (12 seeds, 3000 evaluations) every four-walker arm, crossover included, was ~1.2 eV *worse* than one conventional walker (0/12 wins); the likely cause (budget split vs descent depth) is untested. Open: more systems and seeds, Lennard-Jones, multiple comparisons.
 * Phases D-E (surrogate, shared chemical-potential search) are not started.
 
+## Chemical transformation framework (implemented, opt-in)
+
+Functional capability expansion, not an optimization-performance claim: `gg.selection` (atom selection
+and reconstruction-aware regions), `gg.transform` (declarative graph transformations, site generators
+including interstitial voids and vacancies, presets for defects, molecules, alloys and collective
+moves), `gg.config` (YAML modifiers, `modifiers:` input key). Existing modifiers and inputs are
+unchanged. Open items:
+
+* `lazy` enumeration for transformations with very many matches is a randomised depth-first search,
+  not exactly uniform over matches; measure the bias before relying on it in sampling-type studies.
+* Make `Gcbh`'s uniqueness graph (`atoms_to_graph`) use the vectorised connectivity graph of
+  `gg.selection` (also removes the small-cell restriction).
+* Site-type plugins for user-supplied site lists (e.g. from a symmetry analysis) and a CLI to preview
+  candidates of a YAML file.
+* Policies that use rule-level context (which preset / which region) are not implemented; any claim
+  that they help needs the evaluation protocol below.
+
 Phase 1 (this release, 0.2.0) made `gg` correct and reproducible: explicit relaxation outcomes, total-Ω Metropolis,
 seeded and restartable runs, consistent graph uniqueness, validated reservoirs and phase diagrams.
 The items below are **not implemented**. Every direction states a hypothesis, a baseline, metrics and the

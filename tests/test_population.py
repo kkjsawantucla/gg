@@ -113,3 +113,30 @@ def test_restart_moves_a_stagnated_walker(tmp_path):
     pool = Population(factory, str(tmp_path / "p"), cfg)
     pool.run(600)
     assert pool.stats["restarts"] > 0
+
+
+def transform_factory(ctx):
+    """Walkers whose modifiers come from a declarative configuration (gg.config)."""
+    with open("input.yaml", "w") as f:
+        yaml.safe_dump({**CFG, "seed": ctx.seed}, f)
+    bh = PopulationWalker(slab(), logfile=None, config_file="input.yaml", **ctx.walker_kwargs())
+    bh.add_modifiers_from_config({
+        "selections": {"substrate": {"element": "Cu"}, "adsorbate": {"not": "substrate"}},
+        "modifiers": {
+            "add": {"type": "Add", "sites": {"surface": "substrate"}, "ads": "O", "surf_coord": [3],
+                    "surf_sym": ["Cu"], "ads_id": ["O"]},
+            "hop": {"preset": "atom_hop", "element": "O", "select": "adsorbate"},
+            "remove": {"preset": "vacancy", "element": "O"},
+        }})
+    return bh
+
+
+def test_population_with_declarative_modifiers_is_deterministic_and_resumable(tmp_path):
+    cfg = PopulationConfig(n_walkers=2, epoch_evals=30, seed=2, share_visited=True, elite_size=3)
+    a = Population(transform_factory, str(tmp_path / "a"), cfg)
+    a.run(150)
+    c = Population(transform_factory, str(tmp_path / "c"), cfg)
+    c.step()
+    c2 = Population(transform_factory, str(tmp_path / "c"), cfg)
+    c2.run(150)
+    assert events(c2) == events(a) and len(events(a)) > 0

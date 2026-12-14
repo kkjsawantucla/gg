@@ -5,6 +5,7 @@ produces with ``PRESETS[name](**params)``.
 Common parameters:
 
 * ``select``: selection that the targeted atom(s) must also satisfy (region, layer, coordination ...);
+* element arguments accept an element symbol, a list of symbols or the name of a named selection;
 * ``extra``: a dict merged into the generated rule (``composition``, ``protect``, ``expect``,
   ``contact_error``, ``repeat``, ``max_attempts`` ...).
 
@@ -13,11 +14,17 @@ composition-conserving presets set ``composition: {conserve: true}``.
 """
 
 from typing import Optional
+from ase.data import chemical_symbols
 from gg.config import register_preset
 
 
 def _atom(element=None, select=None):
+    """Atom specification: ``element`` is a symbol, a list of symbols, or (anything else) a selection,
+    e.g. the name of a named selection such as ``water_O``."""
     spec = {}
+    if isinstance(element, str) and element not in chemical_symbols:
+        spec = element if select is None else {"and": [element, select]}
+        return spec
     if element is not None:
         spec["element"] = element
     if select is not None:

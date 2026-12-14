@@ -1,0 +1,32 @@
+# Pt-Au nanoparticle on Cu(111): chemical ordering, segregation within the particle, and particle
+# restructuring. The particle is defined by tags (tag -1), not by element, so Pt/Au/Cu exchanges
+# between particle and support are possible.
+selections:
+  substrate: {tag: {min: 1}}
+  particle: {tag: -1}
+  adsorbate: particle
+  particle_shell: {depth: {value: 1, within: particle, direction: radial}}
+  particle_core: {depth: {value: {min: 2}, within: particle, direction: radial}}
+
+modifiers:
+  order:              {preset: chemical_ordering, elements: [Pt, Au], select: particle}
+  order_nonlocal:     {preset: chemical_ordering, elements: [Pt, Au], select: particle, bonded: false}
+  Au_core_shell:                     # Au between particle surface and core (both directions)
+    preset: exchange
+    element_a: Au
+    element_b: Pt
+    region_a: particle_shell
+    region_b: particle_core
+  Pt_Au_composition:  {preset: composition_change, elements: [Pt, Au], select: particle}
+  particle_move:      {preset: fragment_move, select: particle, translate: 1.0, angle: 30}
+  particle_hop:                      # restructuring: a particle atom moves to a nearby site
+    preset: atom_hop
+    select: particle_shell
+    surface: {depth: {value: 1, within: all}}
+    max_distance: 4.0
+    extra: {protect: {tag: {min: 1}}}  # support atoms never move in this move
+  cluster_translate:                 # historical modifier on the same selection
+    type: ClusterTranslate
+    sites: particle
+    max_displace: 1.0
+    contact_error: 0.25

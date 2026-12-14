@@ -39,11 +39,29 @@ cd gg/
 uv pip install .
 ~~~
 
-Development install with the test dependencies, and run the tests (about 10 s)
+Development install with the test dependencies, and run the tests (a few minutes)
 ~~~bash
 pip install -e ".[test]"
 pytest
 ~~~
+
+## What is new (next release): declarative chemical transformations
+* **Atom selection language** (`gg.selection`): elements, tags, persistent ids, layers, exposure depth
+  (surface / subsurface / bulk, also for particles), coordination, graph neighbourhoods, distances,
+  coordinate ranges and Boolean combinations; regions are recomputed after reconstructions, and the
+  same element may occur in the substrate and in mobile species. Every existing modifier can use it
+  through `SelectionSites`.
+* **Declarative transformation engine** (`gg.transform`): graph patterns + actions (remove, replace,
+  swap, add, move, bond, translate, rotate, rattle) + validators (overlap, protected atoms, composition,
+  reservoirs, expected connectivity), forward/reverse rules, YAML configuration (`gg.config`,
+  `modifiers:` key of the `Gcbh` input).
+* **Sites beyond the surface**: adsorption sites from graph cliques, Delaunay interstitial voids
+  (tetrahedral, octahedral, general; subsurface filters) and vacancy sites without a reference lattice.
+* **Presets** for defects (vacancies, interstitials, Frenkel, Schottky, migration), molecules
+  (dissociation, association, proton transfer), alloys (segregation, ordering, exchanges) and
+  collective reconstructions (layer/overlayer/cluster moves, rows, adatoms, islands).
+* Six runnable examples in `examples/transformations` (Cu(111)+O/H, Cu-Zn, CeO2, silica-alumina,
+  ZnO/Cu, supported Pt-Au). See *Declarative transformations* in the documentation.
 
 ## What is new in 0.5
 * Interchangeable modifier-selection policies (`modifier_policy`; default unchanged, UCB/Thompson/contextual are experimental).
