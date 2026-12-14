@@ -32,6 +32,7 @@ from gg.predefined_sites import FlexibleSites
 
 BASE = {"temp": 800, "fmax": 0.05, "stop_opt": 150, "stop_steps": 10**9, "max_bond_ratio": 1.2,
         "substrate_elements": ["Cu"], "chemical_potential": {"O": 0.05, "H": 0.06}}
+STAG = {"steps": 12, "pool": 8, "min_distance": 0.3}
 GEOM = {"descriptor": "sorted", "rcut": 4.0, "tol_pre": 0.2, "tol_post": 0.3}
 CONFIGS = {
     "heuristic": {},  # the historical algorithm: baseline
@@ -44,6 +45,17 @@ CONFIGS = {
     "thompson+geometry": {"modifier_policy": "thompson", "geometry": GEOM},
     "ctx_thompson": {"modifier_policy": "ctx_thompson"},
     "ctx_thompson+geometry": {"modifier_policy": "ctx_thompson", "geometry": GEOM},
+    # Phase B: reward ablations (UCB + geometry) and stagnation restarts
+    "ucb+geometry:reward=new_minimum": {"modifier_policy": "ucb", "geometry": GEOM,
+                                        "modifier_policy_params": {"reward_weights": {"new_minimum": 1.0}}},
+    "ucb+geometry:reward=downhill": {"modifier_policy": "ucb", "geometry": GEOM,
+                                     "modifier_policy_params": {"reward_weights": {"downhill": 1.0}}},
+    "ucb+geometry:reward=+novelty": {"modifier_policy": "ucb", "geometry": GEOM,
+                                     "modifier_policy_params": {"reward_weights": {
+                                         "new_minimum": 0.25, "downhill": 0.25, "best": 0.25, "novelty": 0.25}}},
+    "heuristic+restart": {"stagnation": STAG},
+    "heuristic+geometry+restart": {"geometry": GEOM, "stagnation": STAG},
+    "ucb+geometry+restart": {"modifier_policy": "ucb", "geometry": GEOM, "stagnation": STAG},
     "thompson+geometry+cost": {"modifier_policy": "thompson", "modifier_policy_params": {"cost_aware": True},
                                "geometry": GEOM},
 }
@@ -91,7 +103,7 @@ def one(job):
         descs = [sorted_distance_descriptor(a, 4.0) for a in structs]
         res = {"config": name, "seed": seed, "curve": curve, "wall": wall, "relax_wall": calc_time,
                "n_relax": bh.c["n_relax"], "n_failed": bh.c["n_failed"], "n_prefiltered": bh.c["n_prefiltered"],
-               "n_steps": bh.c["nsteps"], "fe_min": bh.c["fe_min"], "minima": minima,
+               "n_steps": bh.c["nsteps"], "n_restarts": bh.c["n_restarts"], "fe_min": bh.c["fe_min"], "minima": minima,
                "best_formula": bh.atoms.get_chemical_formula(), "usage": {k: v["n"] for k, v in stats.items()},
                "maxrss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
                "descs": [[d[0]] + [b.tolist() for b in d[1:]] for d in descs]}
@@ -105,12 +117,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["run"])
     ap.add_argument("--seeds", type=int, default=20)
+    ap.add_argument("--seed-start", type=int, default=0)
     ap.add_argument("--budget", type=int, default=3000)
     ap.add_argument("--configs", default=",".join(CONFIGS))
     ap.add_argument("--out", default="benchmarks/results/policies_raw.jsonl")
     ap.add_argument("--procs", type=int, default=4)
     a = ap.parse_args()
-    jobs = [(c, s, a.budget) for s in range(a.seeds) for c in a.configs.split(",")]
+    jobs = [(c, s, a.budget) for s in range(a.seed_start, a.seeds) for c in a.configs.split(",")]
     with Pool(a.procs) as pool, open(a.out, "w") as f:
         for i, r in enumerate(pool.imap_unordered(one, jobs)):
             r["budget"] = a.budget
