@@ -67,7 +67,9 @@ On a small test system (Cu(111) 3x3x2 + O/H, EMT, six modifiers, 4000 force eval
 * Reward variants (new-minimum only, with a novelty term) were also better than the default heuristic on both seed sets;
   their ranking among themselves was not stable. A downhill-only reward was not significantly better than the default.
 
-This is **one** system, with EMT (not a validated model of O/H on Cu), far from convergence, and the configurations were
+**Second-system check (Phase B, continued):** on two analytic lattice-gas systems with an exactly known global minimum (O/Cu(111) 3x3 and 4x4), ``ucb`` + ``geometry``, ``thompson`` + ``geometry`` and ``ctx_thompson`` + ``geometry`` did **not** reach the known minimum faster or more often than the default (30 and 19 paired seeds); a third EMT replicate gave -0.30 eV (18 seeds, p = 0.07, not significant after correction). ``exp3`` and ``novelty_eps`` were no better. Treat the EMT gain as unconfirmed; see ``docs/research/phase_b.md``.
+
+This is **one** EMT system, with EMT (not a validated model of O/H on Cu), far from convergence, and the configurations were
 chosen after a first look at data; the fresh-seed run confirms the direction on this system only. ``heuristic`` therefore
 remains the default; ``modifier_policy: ucb`` with ``geometry`` is the recommended thing to try, and to validate on your system.
 Tables, figures and scripts: ``benchmarks/`` and ``docs/research/phase_a.md`` in the repository.
