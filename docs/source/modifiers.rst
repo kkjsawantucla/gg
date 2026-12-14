@@ -9,6 +9,18 @@ The code provides basic modifiers as building blocks for more complex modifiers.
 
 Many modifiers support ``unique_method`` and ``unique_depth`` for controlling how duplicate structures are filtered.
 
+Faster proposals: ``lazy=True``
+-------------------------------
+
+During a search (``print_movie=False``) ``Add``, ``AddBi`` and ``Swap`` normally build *every*
+candidate placement and keep one at random; on large surfaces that is most of the time of a step.
+With ``lazy=True`` the modifier draws one raw candidate uniformly, builds only that one and, if it is
+rejected (atoms touching, site unusable), discards it and draws again. The result is uniform over
+the valid candidates, i.e. the same distribution as the default, but the random stream is different:
+a seeded run with ``lazy=True`` is reproducible and restartable, yet not identical to the same run
+with ``lazy=False``. ``lazy`` is ignored for ``print_movie=True``. On the 206-atom ZnO/Cu example a
+proposal drops from 0.4-1.3 s to about 0.04 s.
+
 Add Monodentate
 ---------------
 
