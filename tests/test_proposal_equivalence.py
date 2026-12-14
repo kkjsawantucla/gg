@@ -2,16 +2,35 @@
 
 The reference implementations below are the pre-optimisation code, kept here as the oracle.
 """
+import networkx as nx
 import numpy as np
 import pytest
 from ase import Atoms
-from ase.build import bcc110, bulk, fcc111
+from ase.build import bulk, fcc111
 from ase.data import covalent_radii
 from ase.neighborlist import NeighborList, natural_cutoffs
 from gg.utils import AppendedContactChecker, check_contact
 from gg.utils_add import generate_surf_sites
 from gg.utils_cluster import adjust_positions, check_and_adjust, minimum_image_distance
-from gg.utils_graph import atoms_to_graph, is_cycle, node_symbol, relative_position
+from gg.utils_graph import atoms_to_graph, node_symbol, relative_position
+
+
+def is_cycle(g, nodes: list) -> bool:
+    """Check if the nodes in graph G form a cycle
+    Args:
+       G (networkx Graph):
+       nodes ([list of networkx nodes]):
+
+    Returns:
+       Boolean: True if they form cycle
+    """
+    start_node = next(iter(nodes))  # Get any node as starting point
+    subgraph = g.subgraph(nodes)
+    try:
+        nx.find_cycle(subgraph, source=start_node)
+        return True
+    except nx.NetworkXNoCycle:
+        return False
 
 
 def ref_check_contact(atoms, error):

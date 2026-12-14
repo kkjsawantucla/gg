@@ -1,10 +1,7 @@
 from gg.gcbh import Gcbh
 from gg.predefined_sites import FlexibleSites
-from ase import Atoms
-from ase.io import read, write
-import numpy as np
+from ase.io import read
 from mace.calculators import mace_mp
-from ase.calculators.emt import EMT
 
 calc = mace_mp(model="medium-mpa-0",default_dtype="float64",device='cuda')
 atoms = read('POSCAR')

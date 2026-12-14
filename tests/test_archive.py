@@ -9,7 +9,7 @@ from ase.neighborlist import NeighborList, natural_cutoffs
 from gg.archive import MinimaArchive
 from gg.phase_diag import get_entries_from_archive, get_entries_from_folders
 from gg.utils_graph import atoms_to_graph, is_unique_graph
-from tests.test_gcbh_search import CONFIG, make, workdir  # noqa: F401  (fixture reuse)
+from tests.test_gcbh_search import make
 
 PARAMS = {"max_bond": 0, "max_bond_ratio": 1.2, "method": "fullgraph", "depth": 3, "check_graphs": True}
 
@@ -88,7 +88,7 @@ def test_changed_graph_definition_recomputes_fingerprints(tmp_path, structures):
     assert not other.is_new(graph_of(structures[0]))  # still found, via recomputed fingerprints
 
 
-def test_fresh_run_never_mixes_with_an_old_archive(workdir):  # noqa: F811
+def test_fresh_run_never_mixes_with_an_old_archive(workdir):
     make().run(steps=2)
     n_old = len(open("minima.jsonl").read().splitlines())
     fresh = make()  # restart=False
@@ -96,17 +96,17 @@ def test_fresh_run_never_mixes_with_an_old_archive(workdir):  # noqa: F811
     assert len(open("minima.jsonl.prev1").read().splitlines()) == n_old
 
 
-def test_checkpoint_no_longer_grows_with_the_visited_set(workdir):  # noqa: F811
+def test_checkpoint_no_longer_grows_with_the_visited_set(workdir):
     bh = make()
     bh.run(steps=1)
     small = os.path.getsize("current_status.pkl")
     bh.run(steps=6)
     assert os.path.getsize("current_status.pkl") < 1.3 * small
-    assert pickle.load(open("current_status.pkl", "rb"))["state"]["graphs"] == []
+    assert "graphs" not in pickle.load(open("current_status.pkl", "rb"))["state"]
     assert len(bh.archive) == 1 + 7 and bh.c["n_archive"] == len(bh.archive)
 
 
-def test_archive_records_are_complete_and_failures_are_absent(workdir):  # noqa: F811
+def test_archive_records_are_complete_and_failures_are_absent(workdir):
     bh = make()
     bh.run(steps=3)
     recs = bh.archive.records
@@ -118,7 +118,7 @@ def test_archive_records_are_complete_and_failures_are_absent(workdir):  # noqa:
     assert bh.archive.structure(recs[1], "proposal") is not None
 
 
-def test_phase_diagram_entries_from_archive_equal_folder_walk(workdir):  # noqa: F811
+def test_phase_diagram_entries_from_archive_equal_folder_walk(workdir):
     bh = make()
     bh.run(steps=6)
     (workdir / "mu.yaml").write_text(open("input.yaml").read())

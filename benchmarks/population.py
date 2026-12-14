@@ -23,7 +23,6 @@ import shutil
 import tempfile
 import time
 from multiprocessing import Pool
-import numpy as np
 import yaml
 from ase.build import fcc111
 from ase.calculators.emt import EMT

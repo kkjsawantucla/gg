@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite the preprint below."
 title: "gg: Graph Grand Canonical Basin Hopping"
-version: 0.5.0
+version: 0.6.0
 date-released: 2026-12-14
 license: LGPL-2.1-or-later
 repository-code: "https://github.com/kkjsawantucla/gg"

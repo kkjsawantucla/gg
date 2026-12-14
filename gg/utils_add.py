@@ -57,7 +57,7 @@ def generate_surf_sites(
 
             # Atoms that are connected to each other in a cyclic manner. For three distinct
             # nodes of a simple graph that is exactly "all three pairs are bonded"
-            # (equivalent to, and much cheaper than, utils_graph.is_cycle on the subgraph).
+            # (equivalent to, and much cheaper than, ``nx.find_cycle`` on the subgraph).
             elif s == 3:
                 a, b, c = cycle
                 if (

@@ -440,17 +440,6 @@ class Remove(
             del self.atoms[random_remove]
             return self.atoms
 
-    def get_n(self, atoms: Atoms) -> int:
-        """
-        Args:
-            atoms (Atoms):
-
-        Returns:
-            int: Instances a particular subgraph is seen
-        """
-        ind_to_remove_list = self.get_ind_to_remove_list(atoms)
-        return len(ind_to_remove_list)
-
 
 class Swap(
     ParentModifier,

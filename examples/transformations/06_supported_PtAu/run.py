@@ -1,7 +1,6 @@
 """Supported Pt-Au particle on Cu(111) with EMT: python run.py [-n 4] [--steps 5]"""
 import os
 import sys
-import numpy as np
 from ase.build import fcc111
 from ase.calculators.emt import EMT
 from ase.cluster import Octahedron

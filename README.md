@@ -12,7 +12,7 @@ See [ROADMAP.md](ROADMAP.md) for planned work and the *Scientific notes* in the 
 for what GCBH does and does not guarantee (global optimization vs. equilibrium sampling).
 
 ## Requirements
-- [python](https://www.python.org/) 3.10 or later
+- [python](https://www.python.org/) 3.13 or later
 - [numpy](https://numpy.org/doc/stable/reference/), [scipy](https://scipy.org/), [pandas](https://pandas.pydata.org/), [matplotlib](https://matplotlib.org/)
 - [ase](https://wiki.fysik.dtu.dk/ase/) (>= 3.22)
 - [networkx](https://networkx.org/)
@@ -45,7 +45,7 @@ pip install -e ".[test]"
 pytest
 ~~~
 
-## What is new (next release): declarative chemical transformations
+## What is new in 0.6: declarative chemical transformations
 * **Atom selection language** (`gg.selection`): elements, tags, persistent ids, layers, exposure depth
   (surface / subsurface / bulk, also for particles), coordination, graph neighbourhoods, distances,
   coordinate ranges and Boolean combinations; regions are recomputed after reconstructions, and the
@@ -60,6 +60,8 @@ pytest
 * **Presets** for defects (vacancies, interstitials, Frenkel, Schottky, migration), molecules
   (dissociation, association, proton transfer), alloys (segregation, ordering, exchanges) and
   collective reconstructions (layer/overlayer/cluster moves, rows, adatoms, islands).
+* **Breaking:** restarting from checkpoints written by gg < 0.3 (before the minima archive) is no
+  longer supported; finish such runs with gg 0.5 or start a new run.
 * Six runnable examples in `examples/transformations` (Cu(111)+O/H, Cu-Zn, CeO2, silica-alumina,
   ZnO/Cu, supported Pt-Au). See *Declarative transformations* in the documentation.
 

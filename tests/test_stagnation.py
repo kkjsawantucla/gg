@@ -1,7 +1,6 @@
 """Stagnation restarts and novelty records (opt-in; the default run is unchanged)."""
-import numpy as np
 import pytest
-from tests.test_gcbh_search import CONFIG, make, workdir, fingerprint  # noqa: F401
+from tests.test_gcbh_search import CONFIG, make, fingerprint
 
 
 def test_restart_moves_to_a_different_low_omega_minimum(workdir):  # noqa: F811

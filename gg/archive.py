@@ -26,7 +26,7 @@ from gg import __version__
 from gg.descriptors import (
     descriptor_distance, rdf_descriptor, sorted_distance_descriptor, sorted_distance_metric,
 )
-from gg.utils_graph import graph_fingerprint, graphs_equivalent, is_unique_graph
+from gg.utils_graph import graph_fingerprint, graphs_equivalent
 
 FORMAT_VERSION = 1
 
@@ -90,7 +90,6 @@ class MinimaArchive:
         self._graphs = {}  # structure index -> graph (lazy cache)
         self._indexes = {}  # method key -> {fingerprint: [structure index]}
         self._stored_fp_valid = True
-        self.legacy_graphs = []  # graphs of pre-archive checkpoints (no structures available)
 
         exists = os.path.exists(self.meta_path)
         if n_records is None and exists:  # fresh run: never mix with, or delete, an older archive
@@ -128,7 +127,7 @@ class MinimaArchive:
         obj.meta_path, obj.traj_path = f"{path}.jsonl", f"{path}.traj"
         obj.make_graph, obj.params, obj._graphs, obj._indexes = make_graph, dict(graph_params or {}), {}, {}
         obj.geometry, obj._geo = (dict(geometry) if geometry else None), {}
-        obj.legacy_graphs, obj._stored_fp_valid, obj._writer = [], False, None
+        obj._stored_fp_valid, obj._writer = False, None
         with open(obj.meta_path, "r", encoding="utf-8") as f:
             lines = f.read().splitlines()
         if make_graph is not None:
@@ -262,8 +261,6 @@ class MinimaArchive:
         if (self.geometry and self.geometry.get("tol_pre") is not None and atoms is not None):
             return not self._geo_match("proposal", atoms.get_chemical_formula(), atoms, graph,
                                        self.geometry["tol_pre"])
-        if self.legacy_graphs and not is_unique_graph(graph, self.legacy_graphs, method, depth):
-            return False
         fp = graph_fingerprint(graph, method, depth)
         return not any(
             graphs_equivalent(graph, self._graph(s), method, depth)

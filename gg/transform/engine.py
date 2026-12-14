@@ -200,7 +200,6 @@ def _pick(positions, rng, what):
 @register_action("add")
 def _add(state: _State, arg, rng):
     element = arg["element"]
-    ctx = state.ctx()
     pos = _pick(cached_sites(state, arg["to"], element, ()), rng, f"adding {element}")
     tag = arg.get("tag", -1)
     if isinstance(tag, str):  # inherit the tag of a labelled atom
@@ -316,7 +315,6 @@ def _try_relocate(state: _State, lead: int, carry: list, positions, orient, rng,
 def _move(state: _State, arg, rng):
     lead = state.index(arg["atom"])
     carry = _carried(state, arg, lead)
-    ctx = state.ctx()
     element = state.atoms[lead].symbol
     positions = cached_sites(state, arg["to"], element, [lead] + carry)
     order = rng.permutation(len(positions)) if positions else []

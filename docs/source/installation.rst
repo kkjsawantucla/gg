@@ -8,7 +8,7 @@ Prerequisites
 -------------
 Make sure you have the following prerequisites installed on your system:
 
-- python (>=3.10)
+- python (>=3.13)
 - numpy, scipy, pandas, matplotlib
 - ase (>=3.22)
 - networkx

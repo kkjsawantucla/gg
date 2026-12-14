@@ -43,24 +43,6 @@ def node_match(n1: dict, n2: dict) -> bool:
     return n1["symbol"] == n2["symbol"] and n1.get("is_center", False) == n2.get("is_center", False)
 
 
-def is_cycle(g: Graph, nodes: list) -> bool:
-    """Check if the nodes in graph G form a cycle
-    Args:
-       G (networkx Graph):
-       nodes ([list of networkx nodes]):
-
-    Returns:
-       Boolean: True if they form cycle
-    """
-    start_node = next(iter(nodes))  # Get any node as starting point
-    subgraph = g.subgraph(nodes)
-    try:
-        nx.find_cycle(subgraph, source=start_node)
-        return True
-    except nx.NetworkXNoCycle:
-        return False
-
-
 def are_points_collinear_with_tolerance(
     p1: Union[list, np.array],
     p2: Union[list, np.array],

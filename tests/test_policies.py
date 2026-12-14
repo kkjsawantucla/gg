@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 from gg.policies import Outcome, make_policy, reward, POLICIES
-from tests.test_gcbh_search import CONFIG, make, workdir, fingerprint  # noqa: F401  (fixtures/helpers)
+from tests.test_gcbh_search import CONFIG, make, fingerprint
 
 
 def no_time(state):
