@@ -455,6 +455,18 @@ def generate_centered_subgraphs(
     return subgraphs
 
 
+def _isomorphic(g1: Graph, g2: Graph, label: str = "symbol") -> bool:
+    """Exact element-coloured graph isomorphism with VF2++.
+
+    Same answer as ``GraphMatcher(...).is_isomorphic()`` but far faster at refuting graphs that
+    share their WL fingerprint (regular surface lattices): 3 ms instead of >1 s for two
+    112-atom slabs; true duplicates cost a few ms either way.
+    """
+    if g1.number_of_nodes() != g2.number_of_nodes() or g1.number_of_edges() != g2.number_of_edges():
+        return False
+    return nx.vf2pp_is_isomorphic(g1, g2, node_label=label)
+
+
 def compare_subgraph_uniqueness(
     graph1: Graph, graph2: Graph, center_symbol: str, depth: int = 3
 ) -> bool:
@@ -471,10 +483,7 @@ def compare_subgraph_uniqueness(
     matched = set()
     for sg1 in subgraphs1:
         for i, sg2 in enumerate(subgraphs2):
-            if (
-                i not in matched
-                and GraphMatcher(sg1, sg2, node_match=node_match).is_isomorphic()
-            ):
+            if i not in matched and _isomorphic(sg1, sg2, label="label"):
                 matched.add(i)
                 break
 
@@ -488,7 +497,7 @@ def compare_fullgraph_uniqueness(
 ) -> bool:
     """Compare Full Graphs"""
 
-    return GraphMatcher(graph1, graph2, node_match=node_match).is_isomorphic()
+    return _isomorphic(graph1, graph2)
 
 
 def _process_single_atoms(atoms, max_bond, max_bond_ratio):

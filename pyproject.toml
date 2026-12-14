@@ -28,7 +28,7 @@ dependencies = [
     "numpy",
     "scipy",
     "ase>=3.22",
-    "networkx",
+    "networkx>=3.0",
     "pandas",
     "matplotlib",
     "PyYAML",
