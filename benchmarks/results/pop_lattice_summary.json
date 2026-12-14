@@ -1,0 +1,429 @@
+{
+ "meta": {
+  "system": "lattice",
+  "budget_evals": 1200,
+  "best_known": -1.0323325574717215,
+  "reference_omega": -1.0323325574717215,
+  "delta_eV": 0.02,
+  "n_runs": 160,
+  "beaten_reference": false
+ },
+ "arms": {
+  "walkers": {
+   "n_seeds": 20,
+   "final_best_mean": -0.8581166252686074,
+   "final_best_ci95": [
+    -0.9479247092633445,
+    -0.7571336555619401
+   ],
+   "final_best_median": -1.0322652121929745,
+   "final_best_iqr": [
+    -1.0323156348670124,
+    -0.5274171423503993
+   ],
+   "p_success": 0.6,
+   "p_success_ci95": [
+    0.38657794231520604,
+    0.7811960325858073
+   ],
+   "n_reached": 12,
+   "evals_to_target_median_censored": 899.4515250544662,
+   "evals_to_target_mean_of_successes": 667.7844526047519,
+   "unique_minima_mean": 29.7,
+   "unique_low_minima_mean": 0.7,
+   "duplicate_rate": 0.7501051745898191,
+   "failed_rate": 0.0013043478260869566,
+   "prefiltered_per_relax": 0.6234782608695653,
+   "wall_s_per_1000_evals": 11.764655584844103,
+   "restarts_mean": 0.0,
+   "crossover_share_of_relaxations": 0.0,
+   "crossover_accept_rate": null,
+   "total_evals_mean": 1241.1,
+   "vs_gcbh": {
+    "n": 20,
+    "mean_diff": 0.022714687446810777,
+    "ci95": [
+     -0.1262164813932456,
+     0.1604728227725702
+    ],
+    "wilcoxon_p": 0.677703857421875,
+    "wins": 8,
+    "losses": 9,
+    "ties": 3
+   },
+   "vs_walkers+shared": {
+    "n": 20,
+    "mean_diff": 0.0015080607275573365,
+    "ci95": [
+     -0.10965214628465612,
+     0.1131343509630619
+    ],
+    "wilcoxon_p": 0.93408203125,
+    "wins": 7,
+    "losses": 8,
+    "ties": 5
+   }
+  },
+  "gcbh": {
+   "n_seeds": 20,
+   "final_best_mean": -0.8808313127154183,
+   "final_best_ci95": [
+    -0.9818120172427269,
+    -0.7798430721054814
+   ],
+   "final_best_median": -1.03229696121663,
+   "final_best_iqr": [
+    -1.0323097065740694,
+    -0.5274263370767928
+   ],
+   "p_success": 0.7,
+   "p_success_ci95": [
+    0.4810232237710205,
+    0.8545247260310062
+   ],
+   "n_reached": 14,
+   "evals_to_target_median_censored": 612.5,
+   "evals_to_target_mean_of_successes": 467.07142857142856,
+   "unique_minima_mean": 19.05,
+   "unique_low_minima_mean": 0.7,
+   "duplicate_rate": 0.8179646440516006,
+   "failed_rate": 0.0009638554216867469,
+   "prefiltered_per_relax": 1.3532530120481927,
+   "wall_s_per_1000_evals": 12.450382486830689,
+   "restarts_mean": 0.0,
+   "crossover_share_of_relaxations": 0.0,
+   "crossover_accept_rate": null,
+   "total_evals_mean": 1205.45,
+   "vs_walkers+shared": {
+    "n": 20,
+    "mean_diff": -0.02120662671925344,
+    "ci95": [
+     -0.154585303655831,
+     0.11807275185208982
+    ],
+    "wilcoxon_p": 0.5958194732666016,
+    "wins": 11,
+    "losses": 9,
+    "ties": 0
+   }
+  },
+  "gcbh+geometry": {
+   "n_seeds": 20,
+   "final_best_mean": -0.8040596957119808,
+   "final_best_ci95": [
+    -0.9060548555056939,
+    -0.7020099483784572
+   ],
+   "final_best_median": -1.0221377636934963,
+   "final_best_iqr": [
+    -1.0323089279621558,
+    -0.5273975897945893
+   ],
+   "p_success": 0.5,
+   "p_success_ci95": [
+    0.2992949144298199,
+    0.70070508557018
+   ],
+   "n_reached": 10,
+   "evals_to_target_median_censored": 1157.5,
+   "evals_to_target_mean_of_successes": 552.8,
+   "unique_minima_mean": 20.25,
+   "unique_low_minima_mean": 0.55,
+   "duplicate_rate": 0.7983067729083666,
+   "failed_rate": 0.0035087719298245615,
+   "prefiltered_per_relax": 1.3363408521303257,
+   "wall_s_per_1000_evals": 13.034885952826654,
+   "restarts_mean": 0.0,
+   "crossover_share_of_relaxations": 0.0,
+   "crossover_accept_rate": null,
+   "total_evals_mean": 1207.25,
+   "vs_gcbh": {
+    "n": 20,
+    "mean_diff": 0.07677161700343756,
+    "ci95": [
+     -0.025203013729216937,
+     0.17875461686716784
+    ],
+    "wilcoxon_p": 0.0301513671875,
+    "wins": 4,
+    "losses": 11,
+    "ties": 5
+   },
+   "vs_walkers+shared": {
+    "n": 20,
+    "mean_diff": 0.055564990284184115,
+    "ci95": [
+     -0.05982095217649856,
+     0.17756705505269907
+    ],
+    "wilcoxon_p": 0.8983173370361328,
+    "wins": 11,
+    "losses": 9,
+    "ties": 0
+   }
+  },
+  "gcbh+ucb+geometry": {
+   "n_seeds": 20,
+   "final_best_mean": -0.9020117914879993,
+   "final_best_ci95": [
+    -0.9989535293588122,
+    -0.8010338421997777
+   ],
+   "final_best_median": -1.0322909962985025,
+   "final_best_iqr": [
+    -1.032320294006514,
+    -0.8908692701700204
+   ],
+   "p_success": 0.55,
+   "p_success_ci95": [
+    0.34208200830759966,
+    0.741804979142907
+   ],
+   "n_reached": 11,
+   "evals_to_target_median_censored": 569.0,
+   "evals_to_target_mean_of_successes": 357.72727272727275,
+   "unique_minima_mean": 19.7,
+   "unique_low_minima_mean": 0.75,
+   "duplicate_rate": 0.8001014713343481,
+   "failed_rate": 0.003575076608784474,
+   "prefiltered_per_relax": 1.5367722165474975,
+   "wall_s_per_1000_evals": 13.6317152355334,
+   "restarts_mean": 0.0,
+   "crossover_share_of_relaxations": 0.0,
+   "crossover_accept_rate": null,
+   "total_evals_mean": 1204.5,
+   "vs_gcbh": {
+    "n": 20,
+    "mean_diff": -0.021180478772580825,
+    "ci95": [
+     -0.17267606396172824,
+     0.12927426050955684
+    ],
+    "wilcoxon_p": 0.7285060882568359,
+    "wins": 8,
+    "losses": 12,
+    "ties": 0
+   },
+   "vs_walkers+shared": {
+    "n": 20,
+    "mean_diff": -0.04238710549183426,
+    "ci95": [
+     -0.18052341251302947,
+     0.09537013571712889
+    ],
+    "wilcoxon_p": 0.47490501403808594,
+    "wins": 13,
+    "losses": 7,
+    "ties": 0
+   }
+  },
+  "+elite": {
+   "n_seeds": 20,
+   "final_best_mean": -0.8472862642650092,
+   "final_best_ci95": [
+    -0.9370848952390124,
+    -0.7463014718823524
+   ],
+   "final_best_median": -1.0322769254030986,
+   "final_best_iqr": [
+    -1.0323242213147852,
+    -0.5274202363437165
+   ],
+   "p_success": 0.55,
+   "p_success_ci95": [
+    0.34208200830759966,
+    0.741804979142907
+   ],
+   "n_reached": 11,
+   "evals_to_target_median_censored": 1100.0375,
+   "evals_to_target_mean_of_successes": 695.2753557156301,
+   "unique_minima_mean": 32.1,
+   "unique_low_minima_mean": 0.8,
+   "duplicate_rate": 0.708843537414966,
+   "failed_rate": 0.002347417840375587,
+   "prefiltered_per_relax": 0.6427230046948357,
+   "wall_s_per_1000_evals": 12.41812685050983,
+   "restarts_mean": 5.0,
+   "crossover_share_of_relaxations": 0.0,
+   "crossover_accept_rate": null,
+   "total_evals_mean": 1240.55,
+   "vs_gcbh": {
+    "n": 20,
+    "mean_diff": 0.033545048450409155,
+    "ci95": [
+     -0.10386027666122488,
+     0.17095163931602733
+    ],
+    "wilcoxon_p": 0.9272785186767578,
+    "wins": 11,
+    "losses": 9,
+    "ties": 0
+   },
+   "vs_walkers+shared": {
+    "n": 20,
+    "mean_diff": 0.012338421731155713,
+    "ci95": [
+     -0.11287216165897505,
+     0.13366611091441236
+    ],
+    "wilcoxon_p": 0.946044921875,
+    "wins": 7,
+    "losses": 6,
+    "ties": 7
+   }
+  },
+  "walkers+shared": {
+   "n_seeds": 20,
+   "final_best_mean": -0.8596246859961647,
+   "final_best_ci95": [
+    -0.9479266750518904,
+    -0.7621716722524965
+   ],
+   "final_best_median": -1.0220174104489352,
+   "final_best_iqr": [
+    -1.0323153653880217,
+    -0.733206252613523
+   ],
+   "p_success": 0.5,
+   "p_success_ci95": [
+    0.2992949144298199,
+    0.70070508557018
+   ],
+   "n_reached": 10,
+   "evals_to_target_median_censored": 1114.594827586207,
+   "evals_to_target_mean_of_successes": 645.3482062309974,
+   "unique_minima_mean": 30.35,
+   "unique_low_minima_mean": 0.7,
+   "duplicate_rate": 0.7259593679458239,
+   "failed_rate": 0.001403180542563143,
+   "prefiltered_per_relax": 0.7347988774555659,
+   "wall_s_per_1000_evals": 12.543504534271095,
+   "restarts_mean": 0.0,
+   "crossover_share_of_relaxations": 0.0,
+   "crossover_accept_rate": null,
+   "total_evals_mean": 1226.25,
+   "vs_gcbh": {
+    "n": 20,
+    "mean_diff": 0.02120662671925344,
+    "ci95": [
+     -0.11807275185208975,
+     0.154585303655831
+    ],
+    "wilcoxon_p": 0.5958194732666016,
+    "wins": 9,
+    "losses": 11,
+    "ties": 0
+   }
+  },
+  "+crossover": {
+   "n_seeds": 20,
+   "final_best_mean": -1.0088883551918397,
+   "final_best_ci95": [
+    -1.032269665061537,
+    -0.9753426731802531
+   ],
+   "final_best_median": -1.0322945312538012,
+   "final_best_iqr": [
+    -1.0323076285817399,
+    -1.0321871551103108
+   ],
+   "p_success": 0.85,
+   "p_success_ci95": [
+    0.6395767041130426,
+    0.9476322080405041
+   ],
+   "n_reached": 17,
+   "evals_to_target_median_censored": 719.934601854813,
+   "evals_to_target_mean_of_successes": 646.7170026196899,
+   "unique_minima_mean": 39.0,
+   "unique_low_minima_mean": 1.1,
+   "duplicate_rate": 0.6635030198446936,
+   "failed_rate": 0.002229157378510923,
+   "prefiltered_per_relax": 0.8127507802050825,
+   "wall_s_per_1000_evals": 13.278928935593125,
+   "restarts_mean": 4.6,
+   "crossover_share_of_relaxations": 0.14355773517610343,
+   "crossover_accept_rate": 0.2422360248447205,
+   "total_evals_mean": 1270.05,
+   "vs_gcbh": {
+    "n": 20,
+    "mean_diff": -0.1280570424764214,
+    "ci95": [
+     -0.23006518271698634,
+     -0.030766851055951172
+    ],
+    "wilcoxon_p": 0.2942523956298828,
+    "wins": 12,
+    "losses": 8,
+    "ties": 0
+   },
+   "vs_walkers+shared": {
+    "n": 20,
+    "mean_diff": -0.14926366919567485,
+    "ci95": [
+     -0.2571654103174516,
+     -0.04825488073447504
+    ],
+    "wilcoxon_p": 0.03623390197753906,
+    "wins": 12,
+    "losses": 8,
+    "ties": 0
+   }
+  },
+  "shared+cross": {
+   "n_seeds": 20,
+   "final_best_mean": -0.9734700625985374,
+   "final_best_ci95": [
+    -1.0211084626209517,
+    -0.9088958777673803
+   ],
+   "final_best_median": -1.0322906203672817,
+   "final_best_iqr": [
+    -1.0323166008115052,
+    -1.032166799814877
+   ],
+   "p_success": 0.8,
+   "p_success_ci95": [
+    0.5839782779742402,
+    0.9193436467288001
+   ],
+   "n_reached": 16,
+   "evals_to_target_median_censored": 701.0578986311506,
+   "evals_to_target_mean_of_successes": 628.4476558646272,
+   "unique_minima_mean": 36.75,
+   "unique_low_minima_mean": 0.85,
+   "duplicate_rate": 0.6849549935705102,
+   "failed_rate": 0.0013297872340425532,
+   "prefiltered_per_relax": 0.9175531914893617,
+   "wall_s_per_1000_evals": 13.409422729297692,
+   "restarts_mean": 0.0,
+   "crossover_share_of_relaxations": 0.13696808510638298,
+   "crossover_accept_rate": 0.24271844660194175,
+   "total_evals_mean": 1248.05,
+   "vs_gcbh": {
+    "n": 20,
+    "mean_diff": -0.0926387498831189,
+    "ci95": [
+     -0.20480805317845877,
+     0.008349018535461713
+    ],
+    "wilcoxon_p": 0.5705966949462891,
+    "wins": 12,
+    "losses": 8,
+    "ties": 0
+   },
+   "vs_walkers+shared": {
+    "n": 20,
+    "mean_diff": -0.11384537660237234,
+    "ci95": [
+     -0.20721941259127902,
+     -0.014044480087702512
+    ],
+    "wilcoxon_p": 0.03623390197753906,
+    "wins": 14,
+    "losses": 6,
+    "ties": 0
+   }
+  }
+ }
+}
