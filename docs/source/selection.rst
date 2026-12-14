@@ -55,6 +55,7 @@ Key                                                   Meaning
 ``neighbors: {of: S, hops: 1}``                       graph neighbourhood of ``S``
 ``distance: {from: S, min, max}``                     minimum-image distance to the nearest atom of ``S``
 ``line: {through: S, direction: a, width}``           atoms on a row through ``S`` (lattice-row moves)
+``fragment: {of: S, within: T}``                      atoms connected to ``S`` through atoms of ``T``
 ``component: {within: S, min_size, max_size}``        connected fragments (molecules) inside ``S``
 ``com: 0.5``                                          historical ``FlexibleSites`` centre-of-mass filter
 ``and: [..]`` / ``or: [..]`` / ``not: S``             Boolean combinations

@@ -272,3 +272,93 @@ def subsurface_to_surface(element, select=None, max_distance=4.0, surface=None, 
     to = _site("adsorption", near={"atom": "X", "max": max_distance}, surface=surface)
     return _rule(f"{element} to surface", {"atoms": {"X": _atom(element, select)}},
                  [{"move": {"atom": "X", "to": to}}], extra, composition={"conserve": True})
+
+
+# ----------------------------------------------------------------------------- collective (PR 6)
+def _group(select, include_attached):
+    g = {"select": select}
+    if include_attached:
+        g["include_attached"] = include_attached
+    return g
+
+
+@register_preset("group_translate")
+def group_translate(select, vector=None, max_shift=1.0, include_attached=None, extra=None):
+    """Rigid translation of a selected region (surface layer, overlayer, supported cluster, island).
+    ``vector`` is a vector specification (default: random in-plane shift up to ``max_shift``);
+    ``include_attached`` adds atoms of that selection bonded to the group (e.g. ``adsorbate``)."""
+    vec = vector if vector is not None else {"in_plane": max_shift}
+    return _rule("group translate", {"atoms": {}}, [{"translate": {**_group(select, include_attached), "vector": vec}}],
+                 extra, composition={"conserve": True})
+
+
+@register_preset("group_rotate")
+def group_rotate(select, axis="z", angle=30.0, center="centroid", include_attached=None, extra=None):
+    """Rigid rotation of a selected region about ``axis`` (``normal`` = its outward direction)."""
+    act = {**_group(select, include_attached), "axis": axis, "angle": angle, "center": center}
+    return _rule("group rotate", {"atoms": {}}, [{"rotate": act}], extra, composition={"conserve": True})
+
+
+@register_preset("fragment_move")
+def fragment_move(select, translate=1.0, angle=30.0, axis="z", extra=None):
+    """Pick one connected fragment (cluster, island, molecule) of ``select`` and translate it in plane
+    by up to ``translate`` and rotate it by up to ``angle`` degrees about ``axis`` through its centre."""
+    frag = {"fragment": {"of": "@X", "within": select}}
+    return _rule("fragment move", {"atoms": {"X": select}},
+                 [{"translate": {"select": frag, "vector": {"in_plane": translate}}},
+                  {"rotate": {"select": frag, "axis": axis, "angle": angle}}],
+                 extra, composition={"conserve": True})
+
+
+@register_preset("region_rattle")
+def region_rattle(select, stdev=0.15, axes=(1, 1, 1), extra=None):
+    """Collective rattling of a selected region (protected atoms are skipped)."""
+    return _rule("region rattle", {"atoms": {}}, [{"rattle": {"select": select, "stdev": stdev, "axes": list(axes)}}],
+                 extra)
+
+
+@register_preset("row_shift")
+def row_shift(select, direction="a", width=0.8, length=(0.5, 1.5), include_attached=None, extra=None):
+    """Shift one atomic row of ``select`` (the row through a random atom X along ``direction``) along
+    the row by a length drawn from ``length`` (row displacement / missing-row type reconstructions)."""
+    row = {"and": [select, {"line": {"through": "@X", "direction": direction, "width": width}}]}
+    return _rule("row shift", {"atoms": {"X": select}},
+                 [{"translate": {**_group(row, include_attached),
+                                 "vector": {"along": direction, "length": list(length)}}}],
+                 extra, composition={"conserve": True})
+
+
+@register_preset("atom_hop")
+def atom_hop(element=None, select=None, coordination=(1, 2, 3), max_distance=4.0, surface=None, extra=None):
+    """Move one atom to an adsorption site nearby (adatom extraction from the substrate with a surface
+    ``select``; step-edge / island restructuring with a low-coordination ``select``; coordination
+    changes through the site ``coordination``). The atom's own former site is excluded."""
+    to = _site("adsorption", coordination=list(coordination), surface=surface,
+               near={"atom": "X", "max": max_distance}, far={"atom": "X", "max": 1.0})
+    return _rule("atom hop", {"atoms": {"X": _atom(element, select)}}, [{"move": {"atom": "X", "to": to}}],
+                 extra, composition={"conserve": True})
+
+
+@register_preset("adatom_extraction")
+def adatom_extraction(element=None, within="substrate", max_distance=4.0, extra=None):
+    """Lift an exposed substrate atom onto a neighbouring adsorption site (creates adatom + vacancy)."""
+    return atom_hop(element, select={"surface": within}, max_distance=max_distance, extra=extra)
+
+
+@register_preset("adatom_incorporation")
+def adatom_incorporation(element, select=None, host=None, max_distance=6.0, extra=None):
+    """Move an adatom into a nearby empty lattice site of the same element (fills a surface vacancy)."""
+    to = _site("vacancy", host=host, like=element, near={"atom": "X", "max": max_distance},
+               far={"atom": "X", "max": 1.0})
+    return _rule(f"{element} incorporation", {"atoms": {"X": _atom(element, select)}},
+                 [{"move": {"atom": "X", "to": to}}], extra, composition={"conserve": True})
+
+
+@register_preset("island_growth")
+def island_growth(element, select=None, max_distance=3.2, hop_distance=8.0, extra=None):
+    """Move an atom of ``select`` next to another one (adsorption site within ``max_distance`` of Y,
+    within ``hop_distance`` of X): island formation / coarsening without energetic assumptions."""
+    to = _site("adsorption", near=[{"atom": "Y", "max": max_distance}, {"atom": "X", "max": hop_distance}],
+               far={"atom": "X", "max": 1.0})
+    return _rule(f"{element} island growth", {"atoms": {"X": _atom(element, select), "Y": _atom(element, select)}},
+                 [{"move": {"atom": "X", "to": to}}], extra, composition={"conserve": True})

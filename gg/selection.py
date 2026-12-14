@@ -30,6 +30,7 @@ Specification summary (a dict with several keys means *all* of them, i.e. AND)::
     {distance: {from: <spec>, min: 0.0, max: 3.0}}                   to the nearest atom of <spec>
     {line: {through: <spec>, direction: a, width: 0.8}}              atoms on a lattice row
     {component: {within: <spec>, min_size: 1, max_size: 3, largest: false}}
+    {fragment: {of: <spec>, within: <spec>}}   atoms connected to <of> through <within>
     {com: 0.5}                          historical FlexibleSites ``com`` filter
     {and: [..]} {or: [..]} {not: <spec>}
 """
@@ -555,6 +556,21 @@ def _component(ctx, arg):
     return m
 
 
+def _fragment(ctx, arg):
+    """Atoms connected to ``of`` through atoms of ``within`` (the fragment/cluster/island of ``of``)."""
+    opts = dict(arg) if isinstance(arg, dict) else {"of": arg}
+    allowed = ctx.mask(opts.get("within", "all"))
+    start = [int(i) for i in ctx.indices(opts["of"]) if allowed[i]]
+    seen, stack = set(start), list(start)
+    while stack:
+        a = stack.pop()
+        for b in ctx.graph.neighbors(a):
+            if b not in seen and allowed[b]:
+                seen.add(b)
+                stack.append(b)
+    return _mask_from(ctx, seen)
+
+
 def _label(ctx, name):
     if name not in ctx.labels:
         raise KeyError(f"Pattern label @{name} is not defined here")
@@ -592,6 +608,7 @@ _PRIMITIVES = {
     "distance": lambda a: _Fn(lambda ctx: _distance(ctx, a), f"distance={a}"),
     "line": lambda a: _Fn(lambda ctx: _line(ctx, a), f"line={a}"),
     "component": lambda a: _Fn(lambda ctx: _component(ctx, a), f"component={a}"),
+    "fragment": lambda a: _Fn(lambda ctx: _fragment(ctx, a), f"fragment={a}"),
     "com": lambda a: _Fn(lambda ctx: _mask_from(ctx, get_com_sites(ctx.atoms, fraction=a)) if ctx.n else np.zeros(0, bool), f"com={a}"),
     "and": lambda a: And(a),
     "or": lambda a: Or(a),

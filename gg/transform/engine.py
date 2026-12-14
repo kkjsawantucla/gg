@@ -43,7 +43,7 @@ from gg.modifiers.modifiers import ParentModifier
 from gg.reference import ReferenceError, get_ref_coeff  # pylint: disable=redefined-builtin
 from gg.selection import Context, ensure_ids, index_of_ids, lattice_direction, mic_vectors
 from gg.transform.patterns import Pattern
-from gg.transform.placement import bonded_positions, generate_sites, random_unit_vectors
+from gg.transform.placement import bonded_positions, free_direction, generate_sites, random_unit_vectors
 from gg.utils import NoReasonableStructureFound, custom_copy
 from gg.utils_graph import get_unique_atoms
 
@@ -56,10 +56,11 @@ class TransformationError(NoReasonableStructureFound):
 class _State:
     """Structure being transformed. Labels refer to persistent ids, so they survive deletions."""
 
-    def __init__(self, atoms: Atoms, rule, match: dict):
+    def __init__(self, atoms: Atoms, rule, match: dict, protected=frozenset()):
         self.atoms = atoms
         ids = ensure_ids(atoms)
         self.rule = rule
+        self.protected = protected  # persistent ids that actions may not change
         self.labels = {lab: int(ids[i]) for lab, i in match.items()}
         self.changed, self.removed, self.added = set(), set(), set()
         self._ctx = None
@@ -95,9 +96,27 @@ class _State:
         out = [self.index(a) for a in arg.get("atoms", [])]
         if "atom" in arg:
             out.append(self.index(arg["atom"]))
-        if "select" in arg:
-            out += [int(i) for i in self.ctx().indices(arg["select"])]
+        if "select" in arg:  # selections silently skip protected atoms; explicit labels do not
+            ids = ensure_ids(self.atoms)
+            out += [int(i) for i in self.ctx().indices(arg["select"]) if int(ids[i]) not in self.protected]
+        if arg.get("include_attached"):
+            out = self.attached(out, arg["include_attached"])
         return list(dict.fromkeys(out))
+
+    def attached(self, indices, spec) -> list:
+        """``indices`` plus every atom of selection ``spec`` connected to them through atoms of ``spec``
+        (e.g. adsorbates riding on a translated layer)."""
+        ctx = self.ctx()
+        allowed = ctx.mask("adsorbate" if spec is True else spec)
+        seen = set(indices)
+        stack = [b for a in indices for b in ctx.graph.neighbors(a) if allowed[b] and b not in seen]
+        while stack:
+            a = stack.pop()
+            if a in seen:
+                continue
+            seen.add(a)
+            stack += [b for b in ctx.graph.neighbors(a) if allowed[b] and b not in seen]
+        return list(indices) + sorted(seen - set(indices))
 
     def id_of(self, index: int) -> int:
         return int(ensure_ids(self.atoms)[index])
@@ -342,7 +361,66 @@ def _displace(state: _State, arg, rng):
     state.invalidate()
 
 
-GEOMETRIC_ACTIONS = {"displace"}  # actions that keep connectivity unchanged by intent
+def _unwrapped(atoms: Atoms, idx: list) -> np.ndarray:
+    """Positions of ``idx`` unwrapped around the first one (rigid groups across the cell boundary)."""
+    ref = atoms.positions[idx[0]]
+    return ref + mic_vectors(atoms, ref, atoms.positions[idx])
+
+
+@register_action("translate")
+def _translate(state: _State, arg, rng):
+    """Collective translation of a group (labels, ``select``, ``include_attached``)."""
+    _displace(state, arg, rng)
+
+
+@register_action("rotate")
+def _rotate(state: _State, arg, rng):
+    """Rigid rotation of a group about ``axis`` (``x``/``y``/``z``/``a``/``b``/``c``/vector/``normal``)
+    through ``center`` (``centroid`` or ``@X``) by ``angle`` degrees (scalar m: uniform in [-m, m];
+    ``[lo, hi]``: uniform in the range)."""
+    idx = state.targets(arg)
+    if len(idx) < 1:
+        raise TransformationError("nothing to rotate")
+    atoms = state.atoms
+    pos = _unwrapped(atoms, idx)
+    center = arg.get("center", "centroid")
+    if isinstance(center, str) and center.startswith("@"):
+        c_idx = state.index(center[1:])
+        c = pos[0] + mic_vectors(atoms, pos[0], [atoms.positions[c_idx]])[0]
+    else:
+        c = pos.mean(axis=0)
+    axis = arg.get("axis", "z")
+    if axis == "normal":
+        u = free_direction(state.ctx(), idx)
+    else:
+        u = lattice_direction(atoms, axis)
+    ang = arg.get("angle", 180.0)
+    theta = np.radians(rng.uniform(ang[0], ang[1]) if isinstance(ang, (list, tuple)) else rng.uniform(-ang, ang))
+    kx = np.array([[0, -u[2], u[1]], [u[2], 0, -u[0]], [-u[1], u[0], 0]])
+    rot = np.eye(3) + np.sin(theta) * kx + (1 - np.cos(theta)) * kx @ kx
+    new = atoms.positions
+    new[idx] = (pos - c) @ rot.T + c
+    atoms.positions = new
+    state.mark(idx)
+    state.invalidate()
+
+
+@register_action("rattle")
+def _rattle(state: _State, arg, rng):
+    """Independent Gaussian displacements (``stdev`` Angstrom; ``axes`` mask) of a group."""
+    idx = state.targets(arg)
+    if not idx:
+        raise TransformationError("nothing to rattle")
+    disp = rng.normal(0.0, float(arg.get("stdev", 0.1)), (len(idx), 3))
+    disp *= np.asarray(arg.get("axes", [1, 1, 1]), float)
+    pos = state.atoms.positions
+    pos[idx] += disp
+    state.atoms.positions = pos
+    state.mark(idx)
+    state.invalidate()
+
+
+GEOMETRIC_ACTIONS = {"displace", "translate", "rotate", "rattle"}  # connectivity unchanged by intent
 
 
 # ----------------------------------------------------------------------------- validation
@@ -440,7 +518,7 @@ class Rule:
         before = {int(i): (n, p) for i, n, p in zip(work.arrays["gg_id"], work.numbers, work.positions)}
         protected = set(int(i) for i in work.arrays["gg_id"][self.context(work).indices(self.protect)]) \
             if self.protect else set()
-        state = _State(work, self, match)
+        state = _State(work, self, match, frozenset(protected))
         for name, arg in self.actions:
             ACTIONS[name](state, arg, rng)
         self._validate(state, before, protected, atoms)

@@ -169,3 +169,47 @@ coordinates) rather than tags to define layers in alloys.
 
 The population crossover (``gg.crossover.CutSplice``) also accepts ``substrate: <selection>`` so that
 a substrate sharing elements with the adsorbates can be recombined.
+
+Collective transformations and reconstructions
+----------------------------------------------
+
+Collective moves are a handful of geometric operations (``translate``, ``rotate``, ``rattle``,
+``move``) applied to *selections*, not one modifier per reconstruction type.
+
+==========================  =============================================================================
+Preset                      What it does
+==========================  =============================================================================
+``group_translate``         rigid shift of a region (``select``; ``vector`` or in-plane ``max_shift``),
+                            optionally with ``include_attached`` atoms: surface-layer translation,
+                            oxide overlayer or supported-cluster translation
+``group_rotate``            rigid rotation of a region (``axis``, ``angle``, ``center``)
+``fragment_move``           pick one connected fragment of ``select`` (cluster, island, molecule),
+                            translate (``translate``) and rotate (``angle``) it
+``region_rattle``           collective rattling of a region (``stdev``, ``axes``)
+``row_shift``               shift one atomic row (through a random atom, along ``direction``, ``width``)
+``atom_hop``                move one atom to a nearby adsorption site (step-edge rearrangement,
+                            coordination changes via the site ``coordination``)
+``adatom_extraction``       lift an exposed substrate atom onto a neighbouring site (adatom + vacancy)
+``adatom_incorporation``    move an adatom into a nearby empty lattice site of its element
+``island_growth``           move an atom next to another one of the same kind (island formation)
+``vacancy_migration``       (Defects) also rearranges vacancy clusters
+==========================  =============================================================================
+
+The historical ``ClusterRotate`` / ``ClusterTranslate`` modifiers remain available from YAML
+(``type: ClusterRotate``, ``sites: <selection>``) and are still the right choice when their contact
+adjustment is wanted.
+
+.. code-block:: yaml
+
+    selections:
+      substrate: {element: Cu}
+      overlayer: {element: [Zn, O]}
+      adsorbate: {not: substrate}
+    modifiers:
+      overlayer_shift:  {preset: group_translate, select: overlayer, max_shift: 1.0}
+      overlayer_turn:   {preset: group_rotate, select: overlayer, angle: 30}
+      layer_shift:      {preset: group_translate, select: {surface: substrate}, include_attached: adsorbate}
+      row:              {preset: row_shift, select: {surface: substrate}, direction: a}
+      extract:          {preset: adatom_extraction, element: Cu}
+      zno_hop:          {preset: atom_hop, element: Zn, select: overlayer, coordination: [2, 3]}
+      shake_interface:  {preset: region_rattle, select: {distance: {from: overlayer, max: 3.0}}, stdev: 0.1}
