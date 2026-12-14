@@ -1,0 +1,2154 @@
+{
+ "n_structures": 1491,
+ "n_different_pairs": 36517,
+ "diff_mev": 20.0,
+ "same_tolerance_mev": 5.0,
+ "stages": {
+  "relaxed": {
+   "n_twin_pairs": 1433,
+   "ms_per_structure": {
+    "graph": 3.5486856284373034,
+    "wl_fingerprint": 0.19752458886649246
+   },
+   "graph_only": {
+    "false_merge": 0.05758961579538297,
+    "false_split": 0.016050244242847178
+   },
+   "criteria": {
+    "rdf(rcut=4.0,sigma=0.1,per_atom)": {
+     "ms_per_structure": 0.5214993118712248,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9993021632937893
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9993021632937893
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9832519190509421
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9832519190509421
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9002093510118632
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9002093510118632
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.5219818562456385
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.5170969993021632
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.14235868806699237
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.1325889741800419
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.0030670646548183037,
+        "false_split": 0.021632937892533177
+       },
+       "descriptor_only": {
+        "false_merge": 0.00328614070159104,
+        "false_split": 0.005582693649685999
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.03620231672919462,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.39203658569981104,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.057507462277843195,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.9507900429936742,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.05758961579538297,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 1.0,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.05758961579538297,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 1.0,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1433,
+      "q5": 0.014545897752478368,
+      "q50": 0.0512866478563162,
+      "q95": 0.12976772503376832
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 0.2552915321414066,
+      "q50": 0.5694433680643812,
+      "q95": 0.9979807600101666
+     }
+    },
+    "rdf(rcut=4.0,sigma=0.2,per_atom)": {
+     "ms_per_structure": 0.5249215291750298,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9860432658757851
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9860432658757851
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.8890439637124913
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.8890439637124913
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.5659455687369155
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.561758548499651
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.09351011863224001
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.08164689462665731
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0006846126461648,
+        "false_split": 0.01953942777390094
+       },
+       "descriptor_only": {
+        "false_merge": 0.000794150669551168,
+        "false_split": 0.0034891835310537633
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.01180272201988115,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.14393296272968753,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.0557822384095079,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.8251499301695101,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.05758961579538297,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.9999178464824602,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.05758961579538297,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 1.0,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.05758961579538297,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 1.0,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1433,
+      "q5": 0.0071847650870642535,
+      "q50": 0.02221891395914816,
+      "q95": 0.05640278396717304
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 0.14642776442117783,
+      "q50": 0.3425105239479023,
+      "q95": 0.6182077553151525
+     }
+    },
+    "rdf(rcut=6.0,sigma=0.15,per_atom)": {
+     "ms_per_structure": 0.601254258886645,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9937194696441033
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9937194696441033
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.8618283321702722
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.8618283321702722
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.3454291695743196
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.3356594556873691
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.0006572281403182079,
+        "false_split": 0.037683182135380355
+       },
+       "descriptor_only": {
+        "false_merge": 0.0006846126461648,
+        "false_split": 0.021632937892533177
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.010241805186625407,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.1228468932278117,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.05383793849439987,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.5381055398855328,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.05758961579538297,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.9921680313278747,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.05758961579538297,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 1.0,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1433,
+      "q5": 0.034898158544680605,
+      "q50": 0.08404824343971573,
+      "q95": 0.16682215225519376
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 0.3386411475802043,
+      "q50": 0.9580303385993809,
+      "q95": 1.6556117807898212
+     }
+    },
+    "rdf(rcut=4.0,sigma=0.1,total)": {
+     "ms_per_structure": 0.5173630744466813,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9965108164689462
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9965108164689462
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9232379623168179
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9232379623168179
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.7418004187020237
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.7418004187020237
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.35589672016748086
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.34961618981158404
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.001287071774789824,
+        "false_split": 0.038381018841591064
+       },
+       "descriptor_only": {
+        "false_merge": 0.001287071774789824,
+        "false_split": 0.023726448011165413
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1433,
+      "q5": 0.40993270379639585,
+      "q50": 1.5559638726930647,
+      "q95": 4.104657589840354
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 7.479462944762506,
+      "q50": 17.38109806633688,
+      "q95": 31.52500545932863
+     }
+    },
+    "rdf(rcut=4.0,sigma=0.2,total)": {
+     "ms_per_structure": 0.5500495526491959,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9972086531751571
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9972086531751571
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9525471039776692
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9525471039776692
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.683182135380321
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.6817864619678995
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.2721563154221912
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.264480111653873
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.04396371249127706
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.03000697836706212
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.0056138236985513595,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.0834679738204124,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1433,
+      "q5": 0.20474287011319567,
+      "q50": 0.6676496554140232,
+      "q95": 1.7316584639789123
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 4.285516454865063,
+      "q50": 10.437551490713062,
+      "q95": 19.511930200284667
+     }
+    },
+    "rdf(rcut=6.0,sigma=0.15,total)": {
+     "ms_per_structure": 0.6250117411133066,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9972086531751571
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9972086531751571
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9539427773900907
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9539427773900907
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.6950453593859036
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.69155617585485
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.00038338308185228797,
+        "false_split": 0.07257501744591766
+       },
+       "descriptor_only": {
+        "false_merge": 0.00038338308185228797,
+        "false_split": 0.06001395673412424
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1433,
+      "q5": 1.0185774012371014,
+      "q50": 2.5238213343661924,
+      "q95": 5.171955885328131
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 9.932064083898048,
+      "q50": 29.30826424751028,
+      "q95": 52.04077230926274
+     }
+    },
+    "sorted(rcut=4.0)": {
+     "ms_per_structure": 0.4613390248155513,
+     "sweep": [
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9958129797627355
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9958129797627355
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9616189811584089
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9616189811584089
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.8276343335659455
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.8276343335659455
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.3056524773203071
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.2951849267271458
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.038381018841591064
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.023028611304954594
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.01953942777390094
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.0034891835310537633
+       }
+      },
+      {
+       "tol": 0.3,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.016748080949057886
+       },
+       "descriptor_only": {
+        "false_merge": 2.7384505846591998e-05,
+        "false_split": 0.0006978367062107083
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 8.215351753977599e-05,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.007941506695511679,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.005750746227784319,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.2340553714708218,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1433,
+      "q5": 0.011086765720613378,
+      "q50": 0.03708453899996478,
+      "q95": 0.08430654890729464
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 0.5755458030124428,
+      "q50": 1.378198372405381,
+      "q95": 2.380707120441388
+     }
+    },
+    "sorted(rcut=6.0)": {
+     "ms_per_structure": 0.4502216183769233,
+     "sweep": [
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.9713886950453594
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.9713886950453594
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.8513607815771109
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.8513607815771109
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.32030704815073274
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.30983949755757156
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.04117236566643401
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.02581995812979765
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.01953942777390094
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.0034891835310537633
+       }
+      },
+      {
+       "tol": 0.3,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 0.016748080949057886
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 0.0006978367062107083
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 8.215351753977599e-05,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.002930142125585344,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.005531670181011584,
+        "false_split": 0.016050244242847178
+       },
+       "descriptor_only": {
+        "false_merge": 0.22425171837774188,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1433,
+      "q5": 0.012521471848093846,
+      "q50": 0.038659235011140325,
+      "q95": 0.08661064449921001
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 0.5799659643709122,
+      "q50": 1.4782888812858443,
+      "q95": 2.7156601950886694
+     }
+    }
+   }
+  },
+  "unrelaxed": {
+   "n_twin_pairs": 1352,
+   "ms_per_structure": {
+    "graph": 3.623433725016751,
+    "wl_fingerprint": 0.19029257008721742
+   },
+   "graph_only": {
+    "false_merge": 0.015855628885176765,
+    "false_split": 0.15384615384615385
+   },
+   "criteria": {
+    "rdf(rcut=4.0,sigma=0.1,per_atom)": {
+     "ms_per_structure": 0.5282651978537807,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.00027384505846592,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.000301229564312512,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.001451378809869376,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.00164307035079552,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.0054769011693184,
+        "false_split": 0.9326923076923077
+       },
+       "descriptor_only": {
+        "false_merge": 0.009529808034614016,
+        "false_split": 0.9289940828402367
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.015034093709779007,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.15516061012679025,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.015828244379330177,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.6120710901771778,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.015855628885176765,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.999726154941534,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.015855628885176765,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 1.0,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1352,
+      "q5": 0.1929686006442664,
+      "q50": 0.2833108425501651,
+      "q95": 0.3817153026494153
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 0.32441248507236914,
+      "q50": 0.9026344054620729,
+      "q95": 1.418954800219105
+     }
+    },
+    "rdf(rcut=4.0,sigma=0.2,per_atom)": {
+     "ms_per_structure": 0.6410983259557114,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 2.7384505846591998e-05,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 2.7384505846591998e-05,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.00010953802338636799,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.00010953802338636799,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.000465536599392064,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.000492921105238656,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.002820604102198976,
+        "false_split": 0.9985207100591716
+       },
+       "descriptor_only": {
+        "false_merge": 0.003642139277596736,
+        "false_split": 0.9985207100591716
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.007284278555193472,
+        "false_split": 0.6050295857988166
+       },
+       "descriptor_only": {
+        "false_merge": 0.015034093709779007,
+        "false_split": 0.5576923076923077
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.012596872689432319,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.07610154174767916,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.015800859873483585,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.41394419037708463,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.015855628885176765,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.9608949256510666,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.015855628885176765,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 1.0,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.015855628885176765,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 1.0,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1352,
+      "q5": 0.06947933916956008,
+      "q50": 0.10323491815327335,
+      "q95": 0.1419144350049527
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 0.16401694418763785,
+      "q50": 0.5568031137475127,
+      "q95": 0.9675364761532346
+     }
+    },
+    "rdf(rcut=6.0,sigma=0.15,per_atom)": {
+     "ms_per_structure": 0.6913255271629907,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.00013692252923296,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.00016430703507955199,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0012596872689432318,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0013966097981761919,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.005723361721937727,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.008160582742284416,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.014869786674699455,
+        "false_split": 0.5673076923076923
+       },
+       "descriptor_only": {
+        "false_merge": 0.10808664457649862,
+        "false_split": 0.4977810650887574
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.015828244379330177,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.4323191938001479,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.015855628885176765,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.9905249609770792,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.015855628885176765,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 1.0,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1352,
+      "q5": 0.3840456172451594,
+      "q50": 0.4998428124461528,
+      "q95": 0.6579833878690073
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 0.3654058184305108,
+      "q50": 1.0765797054309556,
+      "q95": 1.7308090030045975
+     }
+    },
+    "rdf(rcut=4.0,sigma=0.1,total)": {
+     "ms_per_structure": 0.5296539839033946,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.00013692252923296,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.00013692252923296,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.000575074622778432,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0006298436344716159,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.00438152093545472,
+        "false_split": 0.981508875739645
+       },
+       "descriptor_only": {
+        "false_merge": 0.006407974368102528,
+        "false_split": 0.9807692307692307
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1352,
+      "q5": 5.53716239479804,
+      "q50": 8.458020621770704,
+      "q95": 11.88752965592672
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 9.318204225357348,
+      "q50": 27.542387053158283,
+      "q95": 44.839008004948774
+     }
+    },
+    "rdf(rcut=4.0,sigma=0.2,total)": {
+     "ms_per_structure": 0.5549349074446568,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 5.4769011693183995e-05,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 5.4769011693183995e-05,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.000465536599392064,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.000492921105238656,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.001807377385875072,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.002026453432647808,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.004627981488074048,
+        "false_split": 0.9519230769230769
+       },
+       "descriptor_only": {
+        "false_merge": 0.007092587014267328,
+        "false_split": 0.9489644970414202
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.011830106525727743,
+        "false_split": 0.16346153846153844
+       },
+       "descriptor_only": {
+        "false_merge": 0.05649423556151929,
+        "false_split": 0.013313609467455634
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1352,
+      "q5": 1.9975494751848064,
+      "q50": 3.1044731315327203,
+      "q95": 4.401351447111622
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 4.727531583814248,
+      "q50": 17.006550650920058,
+      "q95": 30.434458862426332
+     }
+    },
+    "rdf(rcut=6.0,sigma=0.15,total)": {
+     "ms_per_structure": 0.6446556706907973,
+     "sweep": [
+      {
+       "tol": 0.002,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 5.4769011693183995e-05,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 5.4769011693183995e-05,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 2.0,
+       "and_graph": {
+        "false_merge": 0.00038338308185228797,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.00043815209354547196,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 5.0,
+       "and_graph": {
+        "false_merge": 0.004491058958841087,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.00588766875701728,
+        "false_split": 1.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1352,
+      "q5": 11.229114036449284,
+      "q50": 14.977356190698044,
+      "q95": 19.880129306029186
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 10.558004266155361,
+      "q50": 32.913056736038236,
+      "q95": 54.53661268777372
+     }
+    },
+    "sorted(rcut=4.0)": {
+     "ms_per_structure": 0.514943857142861,
+     "sweep": [
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.00021907604677273598,
+        "false_split": 0.9970414201183432
+       },
+       "descriptor_only": {
+        "false_merge": 0.00021907604677273598,
+        "false_split": 0.9970414201183432
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.001423994304022784,
+        "false_split": 0.18639053254437865
+       },
+       "descriptor_only": {
+        "false_merge": 0.0015335323274091519,
+        "false_split": 0.041420118343195256
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.006462743379795711,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.010570419256784511,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 0.3,
+       "and_graph": {
+        "false_merge": 0.010707341786017472,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.03297094503929677,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.014376865569460799,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.10323958704165183,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.015581783826710847,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.3969931812580442,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1352,
+      "q5": 0.060319147212763415,
+      "q50": 0.07656931956762114,
+      "q95": 0.09797402582068128
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 0.3573738849218616,
+      "q50": 1.1474692585702844,
+      "q95": 2.120816273488056
+     }
+    },
+    "sorted(rcut=6.0)": {
+     "ms_per_structure": 0.5317259403085454,
+     "sweep": [
+      {
+       "tol": 0.005,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.01,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.02,
+       "and_graph": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       },
+       "descriptor_only": {
+        "false_merge": 0.0,
+        "false_split": 1.0
+       }
+      },
+      {
+       "tol": 0.05,
+       "and_graph": {
+        "false_merge": 0.00010953802338636799,
+        "false_split": 0.9985207100591716
+       },
+       "descriptor_only": {
+        "false_merge": 0.00010953802338636799,
+        "false_split": 0.9985207100591716
+       }
+      },
+      {
+       "tol": 0.1,
+       "and_graph": {
+        "false_merge": 0.0012596872689432318,
+        "false_split": 0.1952662721893491
+       },
+       "descriptor_only": {
+        "false_merge": 0.0013692252923296,
+        "false_split": 0.053254437869822535
+       }
+      },
+      {
+       "tol": 0.2,
+       "and_graph": {
+        "false_merge": 0.006243667333022976,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.009639346058000384,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 0.3,
+       "and_graph": {
+        "false_merge": 0.010570419256784511,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.03069803105402963,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 0.5,
+       "and_graph": {
+        "false_merge": 0.014376865569460799,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.09954267875236192,
+        "false_split": 0.0
+       }
+      },
+      {
+       "tol": 1.0,
+       "and_graph": {
+        "false_merge": 0.015581783826710847,
+        "false_split": 0.15384615384615385
+       },
+       "descriptor_only": {
+        "false_merge": 0.3891612125859189,
+        "false_split": 0.0
+       }
+      }
+     ],
+     "twin_distance": {
+      "n": 1352,
+      "q5": 0.06267982034979636,
+      "q50": 0.07925085786323027,
+      "q95": 0.10131014973335524
+     },
+     "different_distance": {
+      "n": 36517,
+      "q5": 0.3666526963897614,
+      "q50": 1.1573709323812937,
+      "q95": 2.14989086577653
+     }
+    }
+   }
+  }
+ }
+}
