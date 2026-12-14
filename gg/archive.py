@@ -113,23 +113,36 @@ class MinimaArchive:
         self._writer = Trajectory(self.traj_path, "a")
 
     @classmethod
-    def open_readonly(cls, path: str):
-        """Read an existing archive (records and structures) without a graph definition."""
+    def open_readonly(cls, path: str, make_graph=None, graph_params=None, geometry=None):
+        """Read an existing archive (records and structures) without writing to it.
+
+        Without ``make_graph`` only records and structures are available. With ``make_graph``
+        (and the ``graph_params`` of the run that will query it, plus optionally ``geometry``)
+        the object also answers :meth:`is_new` lookups, which is how walkers of a population
+        share a frozen archive of visited structures (:mod:`gg.population`). ``add`` is not
+        available (there is no writer).
+        """
         if not os.path.exists(f"{path}.jsonl"):
             raise FileNotFoundError(f"No archive {path}.jsonl")
         obj = cls.__new__(cls)
         obj.meta_path, obj.traj_path = f"{path}.jsonl", f"{path}.traj"
-        obj.make_graph, obj.params, obj._graphs, obj._indexes = None, {}, {}, {}
-        obj.geometry, obj._geo = None, {}
+        obj.make_graph, obj.params, obj._graphs, obj._indexes = make_graph, dict(graph_params or {}), {}, {}
+        obj.geometry, obj._geo = (dict(geometry) if geometry else None), {}
         obj.legacy_graphs, obj._stored_fp_valid, obj._writer = [], False, None
         with open(obj.meta_path, "r", encoding="utf-8") as f:
             lines = f.read().splitlines()
+        if make_graph is not None:
+            obj._stored_fp_valid = json.loads(lines[0]).get("graph") == obj.params
         obj.records = []
         for line in lines[1:]:
             try:
                 obj.records.append(json.loads(line))
             except json.JSONDecodeError:
                 break
+        for r in obj.records:
+            for name in ("fp", "fp_proposal"):
+                if r.get(name) is not None:
+                    r[name] = _tuple(r[name])
         with Trajectory(obj.traj_path) as traj:
             obj.n_structures = len(traj)
         return obj
