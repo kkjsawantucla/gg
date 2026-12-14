@@ -10,12 +10,12 @@ from ase.data import covalent_radii, atomic_numbers
 from gg.utils import (
     get_normals,
     add_ads,
-    check_contact,
+    AppendedContactChecker,
     is_within_tolerance,
     get_ref_pos_index,
 )
 from gg.utils_graph import node_symbol
-from gg.utils_graph import is_cycle, are_points_collinear_with_tolerance
+from gg.utils_graph import are_points_collinear_with_tolerance
 
 __author__ = "Kaustubh Sawant"
 
@@ -40,32 +40,34 @@ def generate_surf_sites(
     if isinstance(surface_coord, int):
         surface_coord = [surface_coord]
 
+    names = {i: node_symbol(atoms[i]) for i in index}
     total_valid = []
     for s in surface_coord:
         # If the coordination > 1, enumerate different combinations of 2
-        possible = list(combinations(index, s))
         valid = []
 
-        # The for loop to ensure the combination of indices are valid
-        for cycle in possible:
+        for cycle in combinations(index, s):
             if s == 1:
                 valid.append(list(cycle))
 
             # Check of the 2 atoms selected are connected
-            if s == 2:
-                if graph.has_edge(
-                    node_symbol(atoms[cycle[0]]), node_symbol(atoms[cycle[1]])
-                ):
+            elif s == 2:
+                if graph.has_edge(names[cycle[0]], names[cycle[1]]):
                     valid.append(list(cycle))
 
-            # Check if the atoms are connected to each other in a cyclic manner
-            if s == 3:
-                nodes = [node_symbol(atoms[i]) for i in cycle]
-                pos = [atoms[i].position for i in cycle]
-                if is_cycle(graph, nodes):
+            # Atoms that are connected to each other in a cyclic manner. For three distinct
+            # nodes of a simple graph that is exactly "all three pairs are bonded"
+            # (equivalent to, and much cheaper than, utils_graph.is_cycle on the subgraph).
+            elif s == 3:
+                a, b, c = cycle
+                if (
+                    graph.has_edge(names[a], names[b])
+                    and graph.has_edge(names[b], names[c])
+                    and graph.has_edge(names[a], names[c])
+                ):
                     # Some small unit cell can give collinear atoms as 3 adsorbate cycle
                     if not are_points_collinear_with_tolerance(
-                        pos[0], pos[1], pos[2], tolerance=0.05
+                        atoms.positions[a], atoms.positions[b], atoms.positions[c], tolerance=0.05
                     ):
                         valid.append(list(cycle))
         total_valid = total_valid + valid
@@ -99,6 +101,7 @@ def generate_add_mono(
     """
     valid = generate_surf_sites(atoms, graph, index, surf_coord)
     movie = []
+    contact = AppendedContactChecker(atoms, contact_error)  # substrate is checked once
     # This for loops find the best position to add and generate atoms
 
     for cycle in valid:
@@ -126,7 +129,7 @@ def generate_add_mono(
         atoms_copy = add_ads(atoms, ads_copy, offset=offset, tag=tag)
 
         # Make a final check if atoms are too close to each other
-        if check_contact(atoms_copy, error=contact_error):
+        if contact.touches(atoms_copy):
             continue
         else:
             movie.append(atoms_copy)
@@ -160,6 +163,7 @@ def generate_add_bi(
        ase.Atoms:
     """
     movie = []
+    contact = AppendedContactChecker(atoms, contact_error)  # substrate is checked once
     # Get all possible sites
     valid_sites = generate_surf_sites(atoms, graph, surf_index, surf_coord)
     ads_bi_dist = norm(ads[ads_index[0]].position - ads[ads_index[1]].position)
@@ -250,7 +254,7 @@ def generate_add_bi(
         )
         atoms_copy = add_ads(atoms, ads_copy, offset=[0, 0, 0], tag=tag)
         # Make a final check if atoms are too close to each other
-        if check_contact(atoms_copy, error=contact_error):
+        if contact.touches(atoms_copy):
             continue
         else:
             movie.append(atoms_copy)

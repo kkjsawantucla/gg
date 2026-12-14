@@ -5,7 +5,8 @@ import numpy as np
 import networkx as nx
 from numpy.linalg import norm
 from ase import Atoms
-from ase.neighborlist import NeighborList, natural_cutoffs
+from ase.geometry import get_distances, minkowski_reduce
+from ase.neighborlist import NeighborList, natural_cutoffs, neighbor_list
 from ase.data import covalent_radii, chemical_symbols
 from ase.build import molecule
 from ase.collections import g2
@@ -195,7 +196,9 @@ def formula_to_graph(formula, max_bond_ratio=1.2, max_bond=0) -> nx.Graph:
 
 
 def check_contact(atoms, error=0.1, print_contact=False) -> bool:
-    """Check if atoms touch within an error tolerance
+    """Check if atoms touch within an error tolerance: some pair is closer than
+    ``(1 - error) * (r_cov_i + r_cov_j)`` (minimum image / periodic images included).
+
     Args:
         atoms (ase.Atoms):
         error (float, optional): Error tolerated. Defaults to 0.1.
@@ -204,6 +207,64 @@ def check_contact(atoms, error=0.1, print_contact=False) -> bool:
     Returns:
         Boolean:
     """
+    if print_contact:
+        return _check_contact_verbose(atoms, error)
+    if len(atoms) == 0:
+        return False
+    # Pair cutoff r_i + r_j with per-atom radii (1 - error) * r_cov: one vectorised neighbor search
+    # instead of a Python loop over all neighbors (identical result, see tests).
+    radii = (1.0 - error) * covalent_radii[atoms.numbers]
+    return len(neighbor_list("i", atoms, radii)) > 0
+
+
+class AppendedContactChecker:
+    """``check_contact`` for many candidates that equal one fixed substrate plus appended atoms.
+
+    The substrate is checked once. If it is contact-free, a candidate can only touch through a
+    pair that contains an appended atom; those pairs are tested with exact minimum-image
+    distances (all periodic images are covered, including an appended atom with its own image).
+    Gives the same answer as ``check_contact(candidate, error)``; falls back to it whenever the
+    candidate does not start with the substrate.
+    """
+
+    def __init__(self, atoms, error: float):
+        self.base, self.error = atoms, error
+        self.n_base = len(atoms)
+        self.base_contact = check_contact(atoms, error)
+        pbc = np.asarray(atoms.pbc)
+        self.lattice_min = np.inf  # shortest nonzero lattice vector (own-image distance)
+        if pbc.any():
+            reduced, _ = minkowski_reduce(atoms.cell, pbc)
+            self.lattice_min = min(np.linalg.norm(reduced[i]) for i in range(3) if pbc[i])
+
+    def touches(self, candidate) -> bool:
+        """True if ``candidate`` (substrate + appended atoms) has a contact."""
+        n0 = self.n_base
+        if not (
+            len(candidate) >= n0
+            and np.array_equal(candidate.numbers[:n0], self.base.numbers)
+            and np.array_equal(candidate.positions[:n0], self.base.positions)
+            and np.array_equal(candidate.cell, self.base.cell)
+            and np.array_equal(candidate.pbc, self.base.pbc)
+        ):
+            return check_contact(candidate, self.error)
+        if self.base_contact:
+            return True
+        if len(candidate) == n0:
+            return False
+        radii = (1.0 - self.error) * covalent_radii[candidate.numbers]
+        new = np.arange(n0, len(candidate))
+        _, dist = get_distances(
+            candidate.positions[new], candidate.positions, cell=candidate.cell, pbc=candidate.pbc
+        )
+        dist[np.arange(len(new)), new] = np.inf  # an atom with itself
+        if np.any(dist < radii[new][:, None] + radii[None, :]):
+            return True
+        return bool(np.any(self.lattice_min < 2.0 * radii[new]))  # appended atom vs its own image
+
+
+def _check_contact_verbose(atoms, error):
+    """Original loop implementation; used for ``print_contact`` diagnostics."""
     nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
     nl.update(atoms)
     close_contact = []
@@ -216,18 +277,14 @@ def check_contact(atoms, error=0.1, print_contact=False) -> bool:
                 )
                 eqm_radii = covalent_radii[atom.number] + covalent_radii[atom2.number]
                 if distance < (1 - error) * eqm_radii:
-                    if print_contact:
-                        print(
-                            "Close Contact:",
-                            node_symbol(atom),
-                            node_symbol(atom2),
-                            round(distance, 2),
-                        )
+                    print(
+                        "Close Contact:",
+                        node_symbol(atom),
+                        node_symbol(atom2),
+                        round(distance, 2),
+                    )
                     close_contact.append(sorted((index, neighbor)))
-    if close_contact:
-        return True
-    else:
-        return False
+    return bool(close_contact)
 
 
 def replace(atoms: Atoms, replace_with: Union[str, Atoms], offset: np.array) -> Atoms:
