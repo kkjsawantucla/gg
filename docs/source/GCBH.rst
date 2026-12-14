@@ -114,6 +114,9 @@ their defaults in :class:`gg.gcbh.Gcbh`.
     detect_gas: null
     graph_method: fullgraph
     check_contact_error: 0.5
+    modifier_policy: heuristic
+    modifier_policy_params: {}
+    geometry: null
 
 Outcome of a relaxation
 ^^^^^^^^^^^^^^^^^^^^^^^
@@ -178,3 +181,5 @@ Parameter details:
 * ``detect_gas`` (null/list): Reserved key in current implementation; gas removal is typically controlled via ``add_delete_gas(...)``.
 * ``graph_method`` (str): Graph-comparison strategy passed to uniqueness checks. Use ``"fullgraph"`` for whole-structure matching, or provide an atom symbol (for example ``"O"`` or ``"Cu"``) to build centered subgraphs from that species when checking uniqueness.
 * ``check_contact_error`` (float): Contact threshold passed to ``check_contact(...)``; structures with touching atoms are rejected.
+* ``modifier_policy`` (str): How the next modifier is chosen (:mod:`gg.policies`). ``heuristic`` (default) is the historical rule: sample by weight, weight x1.05 after a downhill move and /1.05 otherwise. ``static`` and ``uniform`` learn nothing. ``ucb`` and ``thompson`` are **experimental** bandits whose reward (parameters in ``modifier_policy_params``: ``reward_weights``, ``cost_aware``, ``gamma``, ``c``/``prior``) is a weighted sum of *new minimum*, *downhill* and *new best*, so that a modifier is not rewarded for downhill moves alone. Modifier statistics and bandit state are stored in the checkpoint; restarts continue exactly. Measured effect: see ``benchmarks/results`` and ``docs/research/phase_a.md``; the default is unchanged because the alternatives have to earn it.
+* ``geometry`` (dict or null): geometry-aware uniqueness (:mod:`gg.descriptors`). ``null`` (default): graph criterion only, as before. Example: ``{descriptor: sorted, rcut: 4.0, tol_pre: 0.2, tol_post: 0.3}``. ``tol_post`` (A) marks a relaxed structure as a *new minimum* only if no stored relaxed structure of the same composition has a sorted-pair-distance descriptor within the tolerance (the flag feeds the bandit reward and the duplicate statistics; it never removes a structure from the search). ``tol_pre`` additionally makes the pre-relaxation visited filter require geometric closeness to a stored *proposal* before discarding a candidate, instead of graph equality alone (needs ``check_graphs: true``). Tolerances were calibrated on EMT Cu(111)+O/H (``benchmarks/results/uniqueness.json``); re-check them for another system or relaxation threshold.
