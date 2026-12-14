@@ -20,7 +20,7 @@ import shutil
 import subprocess
 import traceback
 from dataclasses import dataclass
-from time import strftime, localtime
+from time import strftime, localtime, perf_counter
 from typing import Optional
 import numpy as np
 import yaml
@@ -43,6 +43,7 @@ from gg.utils import (
 )
 from gg.utils_graph import atoms_to_graph
 from gg.archive import MinimaArchive
+from gg.policies import Outcome, make_policy, EXPERIMENTAL
 from gg import __version__
 from gg.logo import logo
 from gg.predefined_sites import FlexibleSites
@@ -58,6 +59,7 @@ CHECKPOINT_VERSION = 2
 STATE_KEYS = (
     "energy", "fe", "fe_min", "no_impr_step", "nsteps", "mod_weights", "graphs", "acc_hist",
     "temp", "opt_on", "n_failed", "failures", "n_traj", "n_lm", "seed", "n_archive", "n_struct",
+    "n_evals", "n_relax", "n_prefiltered", "policy_state",
 )
 
 
@@ -209,6 +211,12 @@ class Gcbh(Dynamics):
             "graph_method": "fullgraph",
             "graph_depth": 3,
             "check_contact_error": 0.5,
+            # modifier selection (see gg.policies): "heuristic" (default, historical), "static",
+            # "uniform", or the experimental "ucb" / "thompson"
+            "modifier_policy": "heuristic",
+            "modifier_policy_params": {},
+            # geometry-aware uniqueness (see gg.archive / gg.descriptors); None: graph only (historical)
+            "geometry": None,
         }
         self.optimizer = optimizer
         if config_file:
@@ -241,6 +249,9 @@ class Gcbh(Dynamics):
         self._legacy_checkpoint = False
         self.logtxt(f'Random seed: {self.c["seed"]}')
 
+        self.policy = make_policy(self.c["modifier_policy"], self.c["modifier_policy_params"])
+        if self.c["modifier_policy"] in EXPERIMENTAL:
+            self.logtxt(f'Warning: modifier_policy "{self.c["modifier_policy"]}" is experimental')
         self.structure_modifiers = {}  # Setup empty class to add structure modifiers
         self.vib_correction = {}  # Setup empty class to add specific corrections
         self.remove_gas_inst = []
@@ -260,6 +271,14 @@ class Gcbh(Dynamics):
             else:
                 self.logtxt("Cannot restart since current_status.pkl file is missing !")
 
+        if loaded and self.c.get("policy_state"):
+            if self.c["policy_state"].get("name") == self.policy.name:
+                self.policy.load_state_dict(self.c["policy_state"])
+            else:
+                self.logtxt(
+                    f'Checkpoint holds modifier policy "{self.c["policy_state"].get("name")}", '
+                    f'starting "{self.policy.name}" without history'
+                )
         legacy = loaded and self._legacy_checkpoint
         n_traj = self.c["n_traj"] if loaded and not legacy else None  # None: never truncate
         n_lm = self.c["n_lm"] if loaded and not legacy else None
@@ -276,6 +295,7 @@ class Gcbh(Dynamics):
                 "depth": self.c["graph_depth"],
                 "check_graphs": self.c["check_graphs"],
             },
+            geometry=self.c["geometry"],
             n_records=self.c["n_archive"] if loaded else None,
             n_structures=self.c["n_struct"] if loaded else None,
         )
@@ -313,6 +333,10 @@ class Gcbh(Dynamics):
                 "failures": [],  # last diagnostics of failed/unconverged relaxations
                 "n_traj": 0,
                 "n_lm": 0,
+                "n_evals": 0,  # force evaluations spent in relaxations (steps + 1 each)
+                "n_relax": 0,  # relaxations sent to the calculator (failed ones included)
+                "n_prefiltered": 0,  # proposals discarded before relaxation by the visited filter
+                "policy_state": None,  # modifier policy statistics / bandit state
             }
         )
 
@@ -360,6 +384,7 @@ class Gcbh(Dynamics):
         filename = filename or self.status_file
         for key, value in self.structure_modifiers.items():
             self.c["mod_weights"][key] = value.weight
+        self.c["policy_state"] = self.policy.state_dict()
         payload = {
             "version": CHECKPOINT_VERSION,
             "state": {k: self.c[k] for k in STATE_KEYS},
@@ -445,19 +470,27 @@ class Gcbh(Dynamics):
             self.structure_modifiers[name].weight = self.c["mod_weights"][name]
         return
 
-    def select_modifier(self) -> str:
+    def select_modifier(self, exclude=()) -> str:
         """
+        Args:
+            exclude: modifiers that already failed to propose a structure in this step. Only
+            learning policies (``policy.excludes_unavailable``) honour it: a deterministic
+            selector would otherwise ask the same unavailable modifier (e.g. ``Remove`` on a
+            clean surface) forever. The historical policies ignore it, which keeps their
+            random stream unchanged.
         Returns:
-            str: random modifier name
+            str: modifier name chosen by the modifier policy
         """
         modifier_names = list(self.structure_modifiers.keys())
         if not modifier_names:
             raise RuntimeError("No structure modifiers were added")
-        modifier_weights = np.asarray(
-            [self.structure_modifiers[key].weight for key in modifier_names], dtype=float
-        )
-        modifier_weights = modifier_weights / modifier_weights.sum()
-        return str(self.rng.choice(modifier_names, p=modifier_weights))
+        modifier_weights = [self.structure_modifiers[key].weight for key in modifier_names]
+        if exclude and self.policy.excludes_unavailable:
+            keep = [i for i, k in enumerate(modifier_names) if k not in exclude]
+            if keep:  # everything failed once: start over
+                modifier_names = [modifier_names[i] for i in keep]
+                modifier_weights = [modifier_weights[i] for i in keep]
+        return self.policy.select(modifier_names, modifier_weights, self.rng)
 
     def add_vib_correction(self, instance, name: str):
         """
@@ -716,8 +749,9 @@ class Gcbh(Dynamics):
                 f'{get_current_time()}:  Starting Basin-Hopping Step {self.c["nsteps"]}'
             )
 
+            unavailable = set()
             for trials in range(maximum_trial):
-                modifier_name = self.select_modifier()
+                modifier_name = self.select_modifier(unavailable)
                 try:
                     newatoms = self.move(modifier_name)
                 except (
@@ -726,12 +760,14 @@ class Gcbh(Dynamics):
                     self.logtxt(
                         f"{modifier_name} did not find a good structure because {emsg} {type(emsg)}"
                     )
+                    unavailable.add(modifier_name)
                     continue
 
                 try:
                     self.get_ref_potential(newatoms)
                 except ReferenceError as emsg:
                     self.logtxt(f"{modifier_name} proposed an unrepresentable composition: {emsg}")
+                    unavailable.add(modifier_name)
                     continue
 
                 # Proposal filter: skip candidates whose graph equals a previously RELAXED one.
@@ -741,15 +777,25 @@ class Gcbh(Dynamics):
                     proposal_graph, proposal = self._make_graph(newatoms), newatoms.copy()
                     if getattr(
                         self.structure_modifiers[modifier_name], "graph_filter", True
-                    ) and not self._is_new(proposal_graph):
+                    ) and not self._is_new(proposal_graph, atoms=newatoms):
                         self.logtxt("Atoms object visited previously")
+                        self.c["n_prefiltered"] += 1
+                        unavailable.add(modifier_name)
                         continue
 
                 self.logtxt(f"One structure found with modifier {modifier_name}")
                 self.c["opt_on"] = self.c["nsteps"]
+                t_relax = perf_counter()
                 result = self._relax(newatoms)
+                self._last_relax = (1 + (result.nsteps or 0), perf_counter() - t_relax)
+                self.c["n_evals"] += self._last_relax[0]
+                self.c["n_relax"] += 1
                 if not result.ok:
                     self._record_failure(modifier_name, result)
+                    self.policy.update(
+                        modifier_name,
+                        Outcome(status=result.status, n_evals=self._last_relax[0], wall_time=self._last_relax[1]),
+                    )
                     self.c["opt_on"] = -1
                     self.c["nsteps"] += 1
                     self.dump(self.status_file)
@@ -820,7 +866,8 @@ class Gcbh(Dynamics):
                 accept = False
                 modifier_weight_action = "decrease"
 
-        self.update_modifier_weights(name=modifier_name, action=modifier_weight_action)
+        if self.policy.learns_weights:
+            self.update_modifier_weights(name=modifier_name, action=modifier_weight_action)
 
         old = self._fmt_f(self.c["fe"], self.atoms)
         if accept:
@@ -836,7 +883,7 @@ class Gcbh(Dynamics):
             self.logtxt(
                 f'Rejected, F(old)={old} F(new)={self._fmt_f(fn, newatoms)} dF={delta:.4f} eV at step {self.c["nsteps"]}'
             )
-        self._archive_add(
+        record = self._archive_add(
             relaxed, energy=en, omega=fn, accepted=accept, modifier=modifier_name, proposal=proposal,
             proposal_graph=proposal_graph, folder=os.path.join(self.opt_folder, f'opt_{self.c["nsteps"]}'),
         )
@@ -845,11 +892,20 @@ class Gcbh(Dynamics):
         self.adjust_temp(int_accept)
 
         # update the best result for this basin-hopping
-        if self.c["fe"] < self.c["fe_min"]:
+        improved_best = self.c["fe"] < self.c["fe_min"]
+        if improved_best:
             self.c["fe_min"] = self.c["fe"]
             self.c["no_impr_step"] = 0
         else:
             self.c["no_impr_step"] += 1
+
+        n_evals, wall = getattr(self, "_last_relax", (1, 0.0))
+        self.policy.update(
+            modifier_name,
+            Outcome(
+                "converged", delta, accept, bool(record.get("new_minimum", True)), improved_best, n_evals, wall
+            ),
+        )
 
         self.logtxt("-------------------------------------------------------")
 
@@ -999,11 +1055,12 @@ class Gcbh(Dynamics):
             atoms, nl, max_bond=self.c["max_bond"], max_bond_ratio=self.c["max_bond_ratio"]
         )
 
-    def _is_new(self, graph, unique_method=None) -> bool:
+    def _is_new(self, graph, unique_method=None, atoms=None) -> bool:
         """True if no archived structure (relaxed minimum or proposal that was relaxed) has an
-        equivalent graph. Indexed by fingerprint; see :class:`gg.archive.MinimaArchive`."""
+        equivalent graph (and, with ``geometry.tol_pre`` set and ``atoms`` given, a similar
+        geometry). Indexed by fingerprint; see :class:`gg.archive.MinimaArchive`."""
         return self.archive.is_new(
-            graph, unique_method or self.c["graph_method"], self.c["graph_depth"]
+            graph, unique_method or self.c["graph_method"], self.c["graph_depth"], atoms=atoms
         )
 
     def append_graph(self, atoms, unique_method="fullgraph"):

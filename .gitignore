@@ -13,3 +13,4 @@ current_status.pkl*
 local_minima.traj
 gcbh.traj
 gcbh.log
+benchmarks/results/*_raw.jsonl

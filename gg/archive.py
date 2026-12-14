@@ -21,7 +21,11 @@ import os
 from typing import Callable, Optional
 from ase import Atoms
 from ase.io.trajectory import Trajectory
+import numpy as np
 from gg import __version__
+from gg.descriptors import (
+    descriptor_distance, rdf_descriptor, sorted_distance_descriptor, sorted_distance_metric,
+)
 from gg.utils_graph import graph_fingerprint, graphs_equivalent, is_unique_graph
 
 FORMAT_VERSION = 1
@@ -57,6 +61,15 @@ class MinimaArchive:
             stored fingerprints are ignored and recomputed from the structures.
         n_records, n_structures (int, optional): counts from the checkpoint; the files are cut
             back to them. ``None`` starts a fresh archive (an existing one is moved aside).
+        geometry (dict, optional): geometry-aware uniqueness, see :mod:`gg.descriptors`. Keys:
+            ``descriptor`` (``"sorted"`` | ``"rdf"``), ``rcut``, ``sigma``/``normalize`` (rdf),
+            ``tol_post`` (relaxed structures are *new minima* unless a stored relaxed structure of the
+            same composition is within this descriptor distance), ``tol_pre`` (the pre-relaxation
+            visited filter also requires geometric closeness to a stored *proposal*; ``None``
+            keeps the historical graph-only filter) and ``require_graph`` (also require graph
+            equivalence; default False: in ``benchmarks/results/uniqueness.json`` the descriptor
+            alone separates symmetry twins from different minima better than the descriptor AND the
+            graph, because the graph itself is unstable for bonds near the cutoff). ``None`` (default): graph criterion only, as before.
     """
 
     def __init__(
@@ -66,7 +79,10 @@ class MinimaArchive:
         graph_params: dict,
         n_records: Optional[int] = None,
         n_structures: Optional[int] = None,
+        geometry: Optional[dict] = None,
     ):
+        self.geometry = dict(geometry) if geometry else None
+        self._geo = {}  # (kind, formula) -> [(structure index, descriptor)], built lazily
         self.meta_path, self.traj_path = f"{path}.jsonl", f"{path}.traj"
         self.make_graph = make_graph
         self.params = dict(graph_params)
@@ -104,6 +120,7 @@ class MinimaArchive:
         obj = cls.__new__(cls)
         obj.meta_path, obj.traj_path = f"{path}.jsonl", f"{path}.traj"
         obj.make_graph, obj.params, obj._graphs, obj._indexes = None, {}, {}, {}
+        obj.geometry, obj._geo = None, {}
         obj.legacy_graphs, obj._stored_fp_valid, obj._writer = [], False, None
         with open(obj.meta_path, "r", encoding="utf-8") as f:
             lines = f.read().splitlines()
@@ -180,8 +197,53 @@ class MinimaArchive:
             self._indexes[key] = index
         return self._indexes[key]
 
-    def is_new(self, graph, method="fullgraph", depth: int = 3) -> bool:
-        """True if no archived (relaxed or proposed) structure is equivalent to ``graph``."""
+    # ------------------------------------------------------------------ geometry
+    def _describe(self, atoms: Atoms) -> np.ndarray:
+        g = self.geometry
+        if g.get("descriptor", "sorted") == "rdf":
+            return rdf_descriptor(atoms, rcut=g.get("rcut", 5.0), sigma=g.get("sigma", 0.1),
+                                  normalize=g.get("normalize", "per_atom")).astype(np.float32)
+        return sorted_distance_descriptor(atoms, rcut=g.get("rcut", 4.0))
+
+    def _distance(self, d1, d2) -> float:
+        if self.geometry.get("descriptor", "sorted") == "rdf":
+            return descriptor_distance(d1, d2)
+        return sorted_distance_metric(d1, d2, rcut=self.geometry.get("rcut", 4.0))
+
+    def _bucket(self, kind: str, formula: str) -> list:
+        """Descriptors of the stored structures of ``kind`` ("structure" = relaxed minima,
+        "proposal" = unrelaxed candidates) with this composition; computed once, on demand."""
+        key = (kind, formula)
+        if key not in self._geo:
+            name = "structure" if kind == "structure" else "proposal"
+            wanted = [r[name] for r in self.records if r.get(name) is not None and r.get("formula") == formula]
+            with Trajectory(self.traj_path) as traj:
+                self._geo[key] = [(i, self._describe(traj[i])) for i in wanted]
+        return self._geo[key]
+
+    def _geo_match(self, kind, formula, atoms, graph, tol, desc=None) -> bool:
+        """True if a stored structure of ``kind`` is within ``tol`` (and graph-equivalent)."""
+        desc = self._describe(atoms) if desc is None else desc
+        method, depth = self.params.get("method", "fullgraph"), self.params.get("depth", 3)
+        for idx, d in self._bucket(kind, formula):
+            if self._distance(desc, d) <= tol and (
+                not self.geometry.get("require_graph", False)
+                or graph is None
+                or graphs_equivalent(graph, self._graph(idx), method, depth)
+            ):
+                return True
+        return False
+
+    def is_new(self, graph, method="fullgraph", depth: int = 3, atoms: Optional[Atoms] = None) -> bool:
+        """True if no archived (relaxed or proposed) structure is equivalent to ``graph``.
+
+        With ``geometry.tol_pre`` set and the candidate's ``atoms`` given, a candidate is only
+        a duplicate if it is *also* geometrically close (descriptor distance <= ``tol_pre``) to an
+        archived proposal of the same composition: topologically equal but physically different
+        candidates (fcc vs hcp site, tilted vs upright adsorbate) are no longer merged."""
+        if (self.geometry and self.geometry.get("tol_pre") is not None and atoms is not None):
+            return not self._geo_match("proposal", atoms.get_chemical_formula(), atoms, graph,
+                                       self.geometry["tol_pre"])
         if self.legacy_graphs and not is_unique_graph(graph, self.legacy_graphs, method, depth):
             return False
         fp = graph_fingerprint(graph, method, depth)
@@ -208,6 +270,13 @@ class MinimaArchive:
         method, depth = self.params.get("method", "fullgraph"), self.params.get("depth", 3)
         record = {"id": len(self.records), "kind": kind, "formula": atoms.get_chemical_formula(), **meta}
         pieces = [("structure", atoms, "fp", None)]
+        desc_new = None
+        if self.geometry and self.geometry.get("tol_post") is not None:
+            # post-relaxation minimum deduplication (does not alter the visited-structure index)
+            desc_new = self._describe(atoms)
+            graph = self.make_graph(atoms) if self.geometry.get("require_graph", False) else None
+            record["new_minimum"] = not self._geo_match(
+                "structure", record["formula"], atoms, graph, self.geometry["tol_post"], desc_new)
         if proposal is not None:
             pieces.append(("proposal", proposal, "fp_proposal", proposal_graph))
         for name, struct, fp_name, known_graph in pieces:
@@ -231,6 +300,14 @@ class MinimaArchive:
             f.flush()
             os.fsync(f.fileno())
         self.records.append(record)
+        if self.geometry:  # keep the geometry buckets that are already built current
+            for kind, name, struct in [("structure", "structure", atoms)] + (
+                [("proposal", "proposal", proposal)] if proposal is not None else []
+            ):
+                key = (kind, record["formula"])
+                if key in self._geo:
+                    desc = desc_new if (kind == "structure" and desc_new is not None) else self._describe(struct)
+                    self._geo[key].append((record[name], desc))
         return record
 
     def close(self):
