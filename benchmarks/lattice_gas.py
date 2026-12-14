@@ -14,9 +14,10 @@ import numpy as np
 from ase.build import fcc100
 from ase.calculators.calculator import Calculator, all_changes
 from ase.constraints import FixAtoms
+from ase.geometry import find_mic
 from ase.neighborlist import neighbor_list
 
-PARAMS = dict(D=0.5, a=1.5, r0=2.3, A=8.4, rho=0.6, r2=3.61, B=0.05, w=0.4, r3=5.1, C=0.08, rc=7.0)
+PARAMS = dict(D=0.5, a=3.0, r0=2.0, A=8.4, rho=0.6, r2=3.61, B=0.05, w=0.4, r3=5.1, C=0.08, rc=7.0, K=5.0, kCu=50.0, rm=3.2)
 
 
 class LatticeGas(Calculator):
@@ -32,11 +33,13 @@ class LatticeGas(Calculator):
         sym = np.array(atoms.get_chemical_symbols())
         i, j, d, D = neighbor_list("ijdD", atoms, p["rc"])
         e, f = 0.0, np.zeros((n, 3))
-        oc = (sym[i] == "O") & (sym[j] == "Cu")  # O (i) - Cu (j): each pair appears once with i = O
+        oc = (sym[i] == "O") & (sym[j] == "Cu") & (d < p["rm"])  # O (i) - Cu (j), shifted-force Morse cut at rm
         x = np.exp(-p["a"] * (d[oc] - p["r0"]))
-        e += float(np.sum(p["D"] * ((1 - x) ** 2 - 1)))
-        dv = 2 * p["D"] * p["a"] * x * (1 - x)  # dV/dr
-        fv = (-dv / d[oc])[:, None] * D[oc]  # force on atom j? D = r_j - r_i ; F_i = +dV/dr * rhat_ij
+        xm = np.exp(-p["a"] * (p["rm"] - p["r0"]))
+        v_cut, dv_cut = p["D"] * ((1 - xm) ** 2 - 1), 2 * p["D"] * p["a"] * xm * (1 - xm)
+        e += float(np.sum(p["D"] * ((1 - x) ** 2 - 1) - v_cut - dv_cut * (d[oc] - p["rm"])))
+        dv = 2 * p["D"] * p["a"] * x * (1 - x) - dv_cut  # dV/dr
+        fv = (-dv / d[oc])[:, None] * D[oc]
         np.add.at(f, i[oc], -fv)
         oo = (sym[i] == "O") & (sym[j] == "O") & (i < j)
         r = d[oo]
@@ -48,7 +51,22 @@ class LatticeGas(Calculator):
         fo = (-dphi / r)[:, None] * D[oo]
         np.add.at(f, i[oo], -fo)
         np.add.at(f, j[oo], fo)
-        f[sym == "Cu"] = 0.0  # frozen substrate
+        # wall: O stays above the slab mid-plane (no adsorption on the lower face; the lattice is the upper face only)
+        zmid = atoms.positions[sym == "Cu", 2].mean()
+        iO = np.flatnonzero(sym == "O")
+        pen = np.clip(zmid - atoms.positions[iO, 2], 0.0, None)
+        e += float(p["K"] * np.sum(pen**2))
+        f[iO, 2] += 2 * p["K"] * pen
+        # substrate: harmonic restoring force to the ideal lattice (first structure seen), modulo a rigid translation,
+        # so that Rattle cannot permanently damage the surface; zero for the undisturbed slab
+        icu = np.flatnonzero(sym == "Cu")
+        if getattr(self, "_ref", None) is None or len(self._ref) != len(icu):
+            self._ref = atoms.positions[icu].copy()
+        du = find_mic(atoms.positions[icu] - self._ref, atoms.cell, atoms.pbc)[0]
+        du = find_mic(du - du.mean(0), atoms.cell, atoms.pbc)[0]
+        e += float(0.5 * p["kCu"] * np.sum(du**2))
+        f[:] = f
+        f[icu] = -p["kCu"] * du
         self.results = {"energy": e, "forces": f}
 
 
@@ -60,7 +78,7 @@ def slab(n=4, calc=True):
     return s
 
 
-def hollow_sites(n=4, height=1.17):
+def hollow_sites(n=4, height=0.84):
     """The n*n fourfold hollows of Cu(100) (the only hollow type), as ``[(position, "hollow")]``."""
     s = slab(n, False)
     top = np.array([a.position for a in s if a.tag == 1])
@@ -68,7 +86,7 @@ def hollow_sites(n=4, height=1.17):
     return [([*(t[:2] + half), t[2] + height], "hollow") for t in top]
 
 
-def enumerate_rigid(n=4, height=1.17):
+def enumerate_rigid(n=4, height=0.84):
     """``(h, W, kinds, positions)``: single-site energies and pair energies of O at the hollow sites
     (rigid lattice; exact for this pairwise calculator)."""
     s0, hs = slab(n), hollow_sites(n, height)

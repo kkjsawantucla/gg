@@ -40,7 +40,7 @@ EPOCH_EVALS = 50
 COMMON = {"temp": 800, "fmax": 0.05, "stop_opt": 150, "stop_steps": 10**9, "max_bond_ratio": 1.2,
           "substrate_elements": ["Cu"]}
 SYSTEMS = {
-    "lattice": {"mu": {"O": -2.945}, "cross_mu": {"O": -2.945}},
+    "lattice": {"mu": {"O": -1.368}, "cross_mu": {"O": -1.368}},
     "emt": {"mu": {"O": 0.05, "H": 0.06}, "cross_mu": {"O": 0.05, "H": 0.06}},
 }
 GEOM = {"descriptor": "sorted", "rcut": 4.0, "tol_pre": 0.2, "tol_post": 0.3}

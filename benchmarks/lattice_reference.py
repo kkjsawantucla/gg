@@ -13,7 +13,7 @@ from ase import Atoms
 from ase.optimize import BFGS
 import lattice_gas as L
 
-MU = -2.945  # eV; = single-O adsorption energy (-3.145) + 0.2
+MU = -1.368  # eV; = single-O adsorption energy (-1.568) + 0.2
 
 
 def relax_state(args):
@@ -31,7 +31,7 @@ def main():
     ap.add_argument("--top", type=int, default=1500)
     ap.add_argument("--out", default="benchmarks/results/lattice_reference.json")
     a = ap.parse_args()
-    h, W, kinds, pos = L.enumerate_rigid(4, 1.17)
+    h, W, kinds, pos = L.enumerate_rigid(4, 0.84)
     om, st, bits = L.rigid_spectrum(h, W, MU, a.top)
     with Pool(4) as p:
         res = p.map(relax_state, [(int(s), pos) for s in st])
