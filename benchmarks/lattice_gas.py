@@ -1,4 +1,4 @@
-"""Analytic O/Cu(100) lattice-gas calculator with an exactly enumerable ground state.
+"""Analytic O/Cu(111) lattice-gas calculator with an exactly enumerable ground state.
 
 Energy (eV) of the adsorbates on a *frozen* Cu substrate (Cu atoms feel no force, Cu-Cu is not evaluated):
 
@@ -11,13 +11,13 @@ lattice sites is exactly h_i + W_ij, which gives the whole rigid-lattice spectru
 (``enumerate_rigid``); relaxing the lowest rigid configurations gives the reference minimum.
 """
 import numpy as np
-from ase.build import fcc100
+from ase.build import fcc111
 from ase.calculators.calculator import Calculator, all_changes
 from ase.constraints import FixAtoms
 from ase.geometry import find_mic
 from ase.neighborlist import neighbor_list
 
-PARAMS = dict(D=0.5, a=3.0, r0=2.0, A=8.4, rho=0.6, r2=3.61, B=0.05, w=0.4, r3=5.1, C=0.08, rc=7.0, K=5.0, kCu=50.0, rm=3.2)
+PARAMS = dict(D=0.5, a=3.0, r0=2.0, A=8.4, rho=0.6, r2=4.42, B=0.08, w=0.4, r3=5.1, C=0.0, rc=7.0, K=5.0, kCu=50.0, rm=3.2)
 
 
 class LatticeGas(Calculator):
@@ -72,23 +72,28 @@ class LatticeGas(Calculator):
         self.results = {"energy": e, "forces": f}
 
 
-def slab(n=4, calc=True):
-    s = fcc100("Cu", (n, n, 2), vacuum=5.0)
+def slab(n=3, calc=True):
+    s = fcc111("Cu", (n, n, 2), vacuum=5.0)
     s.set_constraint(FixAtoms([a.index for a in s if a.tag == 2]))
     if calc:
-        s.calc = LatticeGas(ref=s.positions[[a.symbol == 'Cu' for a in s]])
+        s.calc = LatticeGas(ref=s.positions[[a.symbol == "Cu" for a in s]])
     return s
 
 
-def hollow_sites(n=4, height=0.84):
-    """The n*n fourfold hollows of Cu(100) (the only hollow type), as ``[(position, "hollow")]``."""
+def hollow_sites(n=3, height=1.366):
+    """The 2 n^2 threefold hollows (fcc and hcp types; degenerate here because the O-Cu interaction does not
+    reach the second layer), as ``[(position, "hollow")]``. Add finds exactly these with ``surf_coord=[3]``."""
     s = slab(n, False)
     top = np.array([a.position for a in s if a.tag == 1])
-    half = s.cell[0][:2] / n / 2 + s.cell[1][:2] / n / 2
-    return [([*(t[:2] + half), t[2] + height], "hollow") for t in top]
+    a1, a2 = s.cell[0] / n, s.cell[1] / n
+    out = []
+    for k in (1, 2):
+        shift = k * (a1 + a2) / 3
+        out += [([*(t[:2] + shift[:2]), t[2] + height], "hollow") for t in top]
+    return out
 
 
-def enumerate_rigid(n=4, height=0.84):
+def enumerate_rigid(n=3, height=1.366):
     """``(h, W, kinds, positions)``: single-site energies and pair energies of O at the hollow sites
     (rigid lattice; exact for this pairwise calculator)."""
     s0, hs = slab(n), hollow_sites(n, height)

@@ -40,7 +40,7 @@ EPOCH_EVALS = 50
 COMMON = {"temp": 800, "fmax": 0.05, "stop_opt": 150, "stop_steps": 10**9, "max_bond_ratio": 1.2,
           "substrate_elements": ["Cu"]}
 SYSTEMS = {
-    "lattice": {"mu": {"O": -1.368}, "cross_mu": {"O": -1.368}},
+    "lattice": {"mu": {"O": -1.0132}, "cross_mu": {"O": -1.0132}},
     "emt": {"mu": {"O": 0.05, "H": 0.06}, "cross_mu": {"O": 0.05, "H": 0.06}},
 }
 GEOM = {"descriptor": "sorted", "rcut": 4.0, "tol_pre": 0.2, "tol_post": 0.3}
@@ -62,7 +62,7 @@ def _build(system, ctx, crossover, geometry):
     if system == "lattice":
         import lattice_gas as L
         s = L.slab()
-        kw = dict(surf_coord=[1, 2, 3], surf_sym=["Cu"])
+        kw = dict(surf_coord=[3], surf_sym=["Cu"])  # threefold hollows only (the enumerated lattice)
     else:
         s = fcc111("Cu", (3, 3, 2), vacuum=5.0)
         s.set_constraint(FixAtoms([a.index for a in s if a.tag == 2]))
