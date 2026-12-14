@@ -51,22 +51,41 @@ def minimum_image_distance(pos1: np.array, pos2: np.array, cell) -> float:
 def check_and_adjust(
     atoms: Atoms, positions: list, indices: list, tolerance: float
 ) -> Atoms:
-    """Check for collisions and adjust positions."""
+    """Check for collisions and adjust positions.
+
+    Same sequential semantics as the original double loop (atoms are pushed apart one pair at
+    a time, later pairs see earlier moves) but candidate collisions of each moving atom are
+    found with one vectorised pass; every candidate is then confirmed with the scalar
+    ``minimum_image_distance`` in the original order, so the result is identical.
+    """
     check = False
     cell = atoms.get_cell().diagonal()
+    radii = covalent_radii[atoms.numbers]
+    n = len(atoms)
     for idx1 in indices:
-        for idx2 in range(len(atoms)):
-            if idx1 == idx2:
-                continue
-            pos1 = positions[idx1]
-            pos2 = positions[idx2]
-            distance = minimum_image_distance(pos1, pos2, cell)
-            radius1 = covalent_radii[atoms.numbers[idx1]]
-            radius2 = covalent_radii[atoms.numbers[idx2]]
-            if distance < (radius1 + radius2) * (1 - tolerance):
-                overlap = (radius1 + radius2) - distance
-                positions = adjust_positions(positions, idx1, idx2, overlap)
-                check = True
+        start = 0
+        while start < n:
+            delta = positions[start:] - positions[idx1]
+            delta -= np.round(delta / cell) * cell
+            dist = np.sqrt((delta * delta).sum(axis=1))
+            limit = (radii[idx1] + radii[start:]) * (1 - tolerance)
+            candidates = np.nonzero(dist < limit * (1 + 1e-9))[0]  # slack: confirmed below
+            hit = None
+            for c in candidates:
+                idx2 = start + int(c)
+                if idx2 == idx1:
+                    continue
+                distance = minimum_image_distance(positions[idx1], positions[idx2], cell)
+                if distance < (radii[idx1] + radii[idx2]) * (1 - tolerance):
+                    hit = (idx2, distance)
+                    break
+            if hit is None:
+                break
+            idx2, distance = hit
+            overlap = (radii[idx1] + radii[idx2]) - distance
+            positions = adjust_positions(positions, idx1, idx2, overlap)
+            check = True
+            start = idx2 + 1  # idx1 moved: re-test only the atoms after idx2, as the loop did
     return positions, check
 
 
