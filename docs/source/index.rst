@@ -11,6 +11,7 @@ g(raph)-g(cbh) Documentation
 
    installation
    GCBH
+   science
    sites
    modifiers
    command_line

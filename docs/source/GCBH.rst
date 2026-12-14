@@ -90,6 +90,12 @@ their defaults in :class:`gg.gcbh.Gcbh`.
 .. code-block:: yaml
 
     temp: 1500
+    adapt_temp: true
+    physical_temperature: null
+    seed: null
+    substrate_elements: null
+    graph_depth: 3
+    opt_timeout: null
     max_temp: null
     min_temp: null
     stop_steps: 40
@@ -109,14 +115,40 @@ their defaults in :class:`gg.gcbh.Gcbh`.
     graph_method: fullgraph
     check_contact_error: 0.5
 
+Outcome of a relaxation
+^^^^^^^^^^^^^^^^^^^^^^^
+
+``Gcbh.optimize`` returns an :class:`gg.gcbh.OptResult` with ``status`` ``converged``,
+``not_converged``, ``invalid`` (non-finite energy, broken geometry, touching atoms) or ``failed``
+(exception, timeout, nonzero exit code of an external job). Only ``converged`` results have an energy and can enter the
+search. Every calculation folder ``opt_folder/opt_N`` gets a ``gg_status.json`` (status, message, energy,
+fmax, traceback); a converged one also gets ``CONTCAR`` and ``final.traj``, a failed one only
+``CONTCAR_failed``. :mod:`gg.phase_diag` skips folders that are not ``converged``.
+
+Restarting
+^^^^^^^^^^
+
+``current_status.pkl`` is written atomically once per completed step and contains counters,
+graph archive, modifier weights, temperature, random-generator states and the current structure. With a
+``seed``, ``Gcbh(..., restart=True)`` reproduces an uninterrupted run exactly, also after a crash during a
+relaxation or between the trajectory write and the checkpoint (trajectory files are cut back to the
+checkpoint and the interrupted step is repeated). A calculation folder of an interrupted attempt is moved to
+``opt_N.prevK``; ``GcbhFlexOpt`` reuses a converged calculation with identical input instead of repeating it.
+
 Defining ``chemical_potential``:
 
-Set ``chemical_potential`` to a dictionary mapping each element exchanged with a reservoir to its chemical potential (in eV per atom, consistent with your calculator energies). For example, use ``{"Cu": -4.10, "O": -7.50, "H": -3.40}`` if those species can be added/removed by your modifiers. Include every species that may change during GCBH moves; missing entries can make free-energy comparisons inconsistent because ``Gcbh`` evaluates ``F = E - sum(mu_i * n_i)`` for acceptance decisions.
+Set ``chemical_potential`` to a dictionary mapping each species exchanged with a reservoir (an element or a formula such as ``H2O``) to the energy of one formula unit in the reservoir (eV, same zero as your calculator). For example, use ``{"Cu": -4.10, "O": -7.50, "H": -3.40}`` if those species can be added/removed by your modifiers. Include every species that may change during GCBH moves; missing entries can make free-energy comparisons inconsistent because ``Gcbh`` evaluates ``F = E - sum(mu_i * n_i)`` for acceptance decisions.
 
 Parameter details:
 
 * ``chemical_potential`` (dict): Required mapping like ``{"Cu": -4.1, "O": -7.5}`` used to compute grand-canonical free energy ``F = E - sum(mu_i * n_i)``.
-* ``temp`` (float): Metropolis temperature (K-like scale used with ``kB`` in acceptance probability).
+* ``temp`` (float): **Optimization** temperature in K of the Metropolis walker (used with ``kB``). It is adapted to keep the acceptance ratio reasonable unless ``adapt_temp`` is ``false``; it is not the physical temperature (see :doc:`science`).
+* ``adapt_temp`` (bool): Adapt ``temp`` within ``[min_temp, max_temp]`` from the acceptance history. Default ``true``.
+* ``physical_temperature`` (float or null): Metadata only (logged); never enters the acceptance rule. The physical temperature enters through the chemical potentials you supply.
+* ``seed`` (int or null): Seed of the single random stream shared by the walker and all modifiers. ``null`` draws one and logs it, so every run can be reproduced. Restarts continue the stream exactly.
+* ``substrate_elements`` (list or null): Elements that are never exchanged with a reservoir (e.g. ``[Pt]``). If given, an element that is in neither a reservoir nor this list is an error.
+* ``graph_depth`` (int): Radius of centered subgraphs when ``graph_method`` is a symbol list.
+* ``opt_timeout`` (float or null): Wall-clock limit in seconds of one external optimization job (``GcbhFlexOpt``).
 * ``max_temp`` (float or null): Upper bound for adaptive temperature. If ``null``, set to ``1.5 * temp`` at startup.
 * ``min_temp`` (float or null): Lower bound for adaptive temperature. If ``null``, set to ``temp / 1.5`` at startup.
 * ``stop_steps`` (int): Stop basin-hopping after this many **consecutive** non-improving accepted/rejected steps.
@@ -125,8 +157,8 @@ Parameter details:
 * ``max_history`` (int): Length of acceptance history window used to adapt temperature.
 * ``max_bond`` (float): Bond-length scaling factor used in graph construction/removal-site logic.
 * ``max_bond_ratio`` (float): Additional bond tolerance used by graph/modifier connectivity checks.
-* ``check_graphs`` (bool): If ``true``, reject duplicate structures based on graph uniqueness checks.
-* ``area`` (bool): If ``true``, report/track energy and free energy normalized by surface area after initialization.
+* ``check_graphs`` (bool): If ``true``, a proposal whose graph equals that of an already *relaxed* structure is discarded before relaxation. Modifiers with ``graph_filter = False`` (``Rattle``, ``Translate``) are exempt. Failed relaxations are never recorded, so they never exclude a structural class.
+* ``area`` (bool): If ``true``, additionally *report* the grand potential per surface area. The walker always stores and compares **total** grand potentials; the Metropolis exponent uses the total difference.
 * ``fmax`` (float): Force convergence criterion for ASE optimizer.
 * ``opt_traj`` (bool or int): If truthy, write ``opt.traj`` during optimization; integer values are used as write interval.
 * ``vib_correction`` (bool): Enable optional vibrational correction hooks added via ``add_vib_correction(...)``.
