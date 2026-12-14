@@ -227,6 +227,10 @@ class Gcbh(Dynamics):
             # ``no_impr_step >= steps`` (opt-in, Phase B; the factor is a pure function of the
             # checkpointed ``no_impr_step``, so no extra state is needed to restart).
             "stagnation": None,  # e.g. {steps: 15, pool: 8, min_distance: 0.3, temp_boost: 1.0, rattle_scale: 1.0}
+            # declarative modifiers (see gg.config): a YAML file name or a mapping name -> spec;
+            # ``selections`` are named atom selections usable by them (gg.selection)
+            "modifiers": None,
+            "selections": None,
         }
         self.optimizer = optimizer
         if config_file:
@@ -323,6 +327,23 @@ class Gcbh(Dynamics):
             self.logtxt(f"Current best structure is {self.atoms}")
         else:
             self.initialize()
+        if self.c["modifiers"]:
+            self.add_modifiers_from_config(self.c["modifiers"], self.c["selections"])
+
+    def add_modifiers_from_config(self, config, selections=None):
+        """Add every modifier of a configuration (YAML file name or dict, see :mod:`gg.config`).
+
+        ``config`` is either a full configuration (with a ``modifiers:`` mapping and optional
+        ``selections:`` / ``graph:``) or directly the mapping ``name -> modifier spec``.
+        """
+        from gg.config import build_modifiers, load_config  # pylint: disable=import-outside-toplevel
+
+        cfg = load_config(config)
+        if "modifiers" not in cfg:
+            cfg = {"modifiers": cfg}
+        for name, instance in build_modifiers(cfg, named=selections).items():
+            self.add_modifier(instance, name)
+            self.logtxt(f"Added modifier '{name}' ({type(instance).__name__}) from configuration")
 
     # ------------------------------------------------------------------ state / restart
     def _state_defaults(self):

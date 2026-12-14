@@ -89,20 +89,44 @@ def connectivity_graph(atoms: Atoms, max_bond_ratio: float = 1.2, max_bond: floa
     cutoff = max(max_bond, max_bond_ratio * 2 * float(radii.max(initial=0.0)))
     if cutoff <= 0:
         return g
-    i, j, d = neighbor_list("ijd", atoms, cutoff)
+    i, j, d, vec = neighbor_list("ijdD", atoms, cutoff)
     keep = (i < j) & (d <= np.maximum(max_bond, max_bond_ratio * (radii[i] + radii[j])))
-    g.add_edges_from((int(a), int(b), {"length": float(c)}) for a, b, c in zip(i[keep], j[keep], d[keep]))
+    g.add_edges_from((int(a), int(b), {"length": float(c), "vector": v, "start": int(a)})
+                     for a, b, c, v in zip(i[keep], j[keep], d[keep], vec[keep]))
     return g
 
 
-def mic_vectors(atoms: Atoms, origin: np.ndarray, points: np.ndarray) -> np.ndarray:
-    """Minimum-image vectors from ``origin`` (3,) to ``points`` (n, 3)."""
-    from ase.geometry import find_mic  # pylint: disable=import-outside-toplevel
+def edge_vector(g: nx.Graph, a: int, b: int) -> np.ndarray:
+    """Minimum-image vector from atom ``a`` to its graph neighbour ``b``."""
+    data = g.edges[a, b]
+    return data["vector"] if data["start"] == a else -data["vector"]
 
-    vec = np.asarray(points, float) - np.asarray(origin, float)
-    if np.any(atoms.pbc):
-        vec, _ = find_mic(vec, atoms.cell, atoms.pbc)
-    return vec
+
+_SHIFTS = {
+    tuple(bool(b) for b in key): np.array(
+        np.meshgrid(*[[-1, 0, 1] if p else [0] for p in key], indexing="ij")).reshape(3, -1).T
+    for key in np.ndindex(2, 2, 2)
+}
+
+
+def mic_vectors(atoms: Atoms, origin: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """Minimum-image vectors from ``origin`` (3,) to ``points`` (n, 3).
+
+    Fractional rounding followed by a search over the neighbouring images (27, or 9 for slabs),
+    which is exact for any cell that is not extremely skewed; much faster than
+    ``ase.geometry.find_mic`` for the many small calls made by placement code.
+    """
+    vec = np.atleast_2d(np.asarray(points, float) - np.asarray(origin, float))
+    pbc = np.asarray(atoms.pbc, bool)
+    if not pbc.any():
+        return vec
+    cell = atoms.cell.array
+    frac = np.linalg.solve(cell.T, vec.T).T
+    frac[:, pbc] -= np.round(frac[:, pbc])
+    shifts = _SHIFTS[tuple(pbc)]
+    cand = (frac[:, None, :] + shifts[None, :, :]) @ cell  # (n, images, 3)
+    best = np.argmin(np.einsum("nij,nij->ni", cand, cand), axis=1)
+    return cand[np.arange(len(vec)), best]
 
 
 def layer_indices(z: np.ndarray, tol: float = 0.7) -> np.ndarray:
@@ -264,7 +288,7 @@ class Context:
 
     def named_mask(self, name: str) -> np.ndarray:
         if name in self.cache:
-            return self.cache[name]
+            return self.cache[name].copy()
         if name not in self.named:
             raise KeyError(f"Unknown selection '{name}'. Known: {sorted(self.named)}")
         if name in self._resolving:
@@ -275,7 +299,7 @@ class Context:
         finally:
             self._resolving.discard(name)
         self.cache[name] = mask
-        return mask
+        return mask.copy()
 
     def default_within(self) -> np.ndarray:
         """Reference set for regions: the ``substrate`` selection when defined, else all atoms."""
