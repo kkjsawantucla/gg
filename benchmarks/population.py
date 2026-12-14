@@ -44,13 +44,15 @@ SYSTEMS = {
     "emt": {"mu": {"O": 0.05, "H": 0.06}, "cross_mu": {"O": 0.05, "H": 0.06}},
 }
 GEOM = {"descriptor": "sorted", "rcut": 4.0, "tol_pre": 0.2, "tol_post": 0.3}
-ARMS = {  # name: (n_walkers, share_visited, elite_size, stagnation_steps, crossover)
-    "gcbh": (1, False, 0, 0, False),
-    "walkers": (N_WALKERS, False, 0, 0, False),
-    "walkers+shared": (N_WALKERS, True, 0, 0, False),
-    "+elite": (N_WALKERS, True, 8, 6, False),
-    "shared+cross": (N_WALKERS, True, 8, 0, True),
-    "+crossover": (N_WALKERS, True, 8, 6, True),
+ARMS = {  # name: dict(n walkers, share_visited, elite_size, stagnation_steps (pool restarts), crossover, gcbh config extras)
+    "gcbh": dict(n=1),  # conventional GCBH: default policy, graph-only uniqueness
+    "gcbh+geometry": dict(n=1, extra={"geometry": GEOM}),
+    "gcbh+ucb+geometry": dict(n=1, extra={"geometry": GEOM, "modifier_policy": "ucb"}),  # Phase B's best experimental setting
+    "walkers": dict(n=N_WALKERS),
+    "walkers+shared": dict(n=N_WALKERS, share=True),
+    "+elite": dict(n=N_WALKERS, share=True, elite=8, stag=6),
+    "shared+cross": dict(n=N_WALKERS, share=True, elite=8, cross=True),
+    "+crossover": dict(n=N_WALKERS, share=True, elite=8, stag=6, cross=True),
 }
 
 
@@ -58,7 +60,7 @@ def make_factory(system):
     return {"lattice": factory_lattice, "emt": factory_emt}[system]
 
 
-def _build(system, ctx, crossover, geometry):
+def _build(system, ctx, crossover, extra):
     if system == "lattice":
         import lattice_gas as L
         s = L.slab()
@@ -70,7 +72,7 @@ def _build(system, ctx, crossover, geometry):
         kw = dict(surf_coord=[1, 2, 3], surf_sym=["Cu"])
     mu = SYSTEMS[system]["mu"]
     with open("input.yaml", "w") as f:
-        yaml.safe_dump({**COMMON, "chemical_potential": mu, "seed": ctx.seed, "geometry": geometry}, f)
+        yaml.safe_dump({**COMMON, "chemical_potential": mu, "seed": ctx.seed, **extra}, f)
     bh = PopulationWalker(s, logfile=None, config_file="input.yaml", **ctx.walker_kwargs())
     sites = FlexibleSites(constraints=True)
     for sp in mu:
@@ -87,30 +89,32 @@ def _build(system, ctx, crossover, geometry):
 class _Factory:
     """Picklable factory (arm options are stored on the instance)."""
 
-    def __init__(self, system, crossover, geometry):
-        self.system, self.crossover, self.geometry = system, crossover, geometry
+    def __init__(self, system, crossover, extra):
+        self.system, self.crossover, self.extra = system, crossover, extra
 
     def __call__(self, ctx):
-        return _build(self.system, ctx, self.crossover, self.geometry)
+        return _build(self.system, ctx, self.crossover, self.extra)
 
 
-def factory_lattice(ctx):  # kept for the documented API
-    return _build("lattice", ctx, False, GEOM)
+def factory_lattice(ctx):
+    return _build("lattice", ctx, False, {})
 
 
 def factory_emt(ctx):
-    return _build("emt", ctx, False, GEOM)
+    return _build("emt", ctx, False, {})
 
 
 def one(job):
     system, arm, seed, budget = job
-    n, share, elite, stag, cross = ARMS[arm]
+    o = ARMS[arm]
+    n, share, elite, stag, cross, extra = o["n"], o.get("share", False), o.get("elite", 0), o.get("stag", 0), \
+        o.get("cross", False), o.get("extra", {})
     home = os.getcwd()
     tmp = tempfile.mkdtemp(prefix="gg_pop_")
     try:
         cfg = PopulationConfig(n_walkers=n, epoch_evals=EPOCH_EVALS, seed=seed, share_visited=share,
                                elite_size=elite, stagnation_steps=stag)
-        pool = Population(_Factory(system, cross, GEOM), os.path.join(tmp, "pool"), cfg)
+        pool = Population(_Factory(system, cross, extra), os.path.join(tmp, "pool"), cfg)
         t0 = time.perf_counter()
         pool.run(budget)
         wall = time.perf_counter() - t0
