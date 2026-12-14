@@ -305,7 +305,7 @@ class Rule:
         self.name = spec.get("name", "rule")
         self.named = named or {}
         self.max_bond_ratio, self.max_bond = max_bond_ratio, max_bond
-        self.pattern = Pattern(spec.get("pattern", {"atoms": {"_any": "all"}}))
+        self.pattern = Pattern(spec.get("pattern") or {})
         self.actions = []
         for act in spec.get("actions", []):
             if not isinstance(act, dict) or len(act) != 1:

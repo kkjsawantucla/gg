@@ -138,3 +138,7 @@ def apply_modifier(atoms, modifier, n: int = 1, seed: int = 0) -> list:
         except NoReasonableStructureFound:
             continue
     return out
+
+
+# register the bundled presets (they import ``register_preset`` from this module)
+import gg.transform.presets  # noqa: E402,F401  pylint: disable=wrong-import-position,unused-import

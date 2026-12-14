@@ -36,14 +36,13 @@ class Pattern:
     """A labelled graph pattern (see module docstring)."""
 
     def __init__(self, spec: dict):
-        if "atoms" not in spec or not spec["atoms"]:
-            raise ValueError("A pattern needs at least one labelled atom under 'atoms'")
+        spec = {"atoms": {}, **spec}  # no atoms: a single empty match (e.g. pure insertion)
         known = {"atoms", "bonds", "not_bonded", "distances", "unique"}
         if set(spec) - known:
             raise ValueError(f"Unknown pattern keys {sorted(set(spec) - known)}")
         self.spec = spec
-        self.labels = list(spec["atoms"])
-        self.selections = {k: _atom_selection(v) for k, v in spec["atoms"].items()}
+        self.labels = list(spec["atoms"] or {})
+        self.selections = {k: _atom_selection(v) for k, v in (spec["atoms"] or {}).items()}
         self.bonds = [tuple(b) for b in spec.get("bonds", [])]
         self.not_bonded = [tuple(b) for b in spec.get("not_bonded", [])]
         self.distances = [(d[0], d[1], d[2], d[3]) for d in spec.get("distances", [])]
