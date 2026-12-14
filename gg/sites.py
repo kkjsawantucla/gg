@@ -396,8 +396,10 @@ def get_surface_by_normals(
         list: Indices of detected surface atoms.
     """
     atoms2 = atoms.copy()
+    kept = list(range(len(atoms)))  # indices of atoms2 in the original structure
     if rem_symbols:
         rem_atoms = [i for i, a in enumerate(atoms2) if a.symbol in rem_symbols]
+        kept = [i for i in kept if i not in set(rem_atoms)]
         del atoms2[rem_atoms]
 
     # Create the graph
@@ -422,8 +424,9 @@ def get_surface_by_normals(
             )
 
     # Identify surface atoms based on normal magnitude
+    # indices refer to the input ``atoms`` (not to the copy without ``rem_symbols``)
     surface = [
-        index
+        kept[index]
         for index in range(len(atoms2))
         if np.linalg.norm(normals[index]) > tolerance
     ]
