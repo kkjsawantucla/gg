@@ -9,9 +9,8 @@ Bond graph with element-coloured nodes; indexed by a Weisfeiler-Lehman fingerpri
 Proposals whose graph equals that of an already relaxed structure are discarded *before relaxation* (``check_graphs``);
 ``Rattle`` and ``Translate`` are exempt (``graph_filter = False``) because they keep the graph by construction.
 
-Its weaknesses, measured on 1491 relaxed EMT Cu(111)+O/H minima: it merges 5.8 % of pairs whose energies differ by at least
-20 meV, and it splits 1.6 % of true duplicates (15 % of symmetry-equivalent *candidates* before relaxation) because bonds
-near the cutoff appear and disappear.
+Being purely topological, it can merge structures with the same bonds but different geometry, and it can split equivalent
+structures when bonds near the cutoff appear or disappear.
 
 Geometry criterion (optional)
 -----------------------------
@@ -26,9 +25,8 @@ is the largest difference of sorted distances, in angstrom. Equal composition is
 * ``tol_post``: a relaxed structure is flagged ``new_minimum`` unless a stored relaxed structure is within the tolerance. The
   flag feeds the modifier reward and duplicate statistics; it never removes a structure from the search.
 * ``tol_pre``: the pre-relaxation filter discards a candidate only if a stored *proposal* is within the tolerance (needs ``check_graphs: true``).
-* ``require_graph: true`` additionally requires graph equivalence (worse in the benchmark).
+* ``require_graph: true`` additionally requires graph equivalence.
 
-On the labelled benchmark (``benchmarks/uniqueness.py``) the post-relaxation false merge and false split rates drop to 0.0 % and 0.1 %
-(tol 0.3 A); before relaxation to about 1 % and 0.0 % (tol 0.2 A). Cost: 0.4 ms (27 atoms) to 8 ms (180 atoms) per descriptor,
-about 2 us per comparison with a linear scan inside one composition. Tolerances were calibrated on one EMT system with
-``fmax = 0.02``; re-check them for another system or a looser relaxation threshold.
+Cost: the descriptor is O(N^2) in the number of atoms and the lookup is a linear scan inside one composition. The tolerances
+depend on the system and on the relaxation threshold; ``benchmarks/uniqueness.py`` provides the labelled symmetry-twin
+benchmark to check them.

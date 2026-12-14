@@ -1,0 +1,222 @@
+{
+ "meta": {
+  "budget_evals": 2000,
+  "best_known": -1.0323325574717215,
+  "delta_eV": 0.005,
+  "n_runs": 120
+ },
+ "configs": {
+  "heuristic": {
+   "n_seeds": 30,
+   "final_best_mean": -1.0066741883021215,
+   "final_best_ci95": [
+    -1.0316380895851462,
+    -0.9655519253695874
+   ],
+   "final_best_median": -1.0323146921826818,
+   "final_best_iqr": [
+    -1.032319364851895,
+    -1.0323027597290533
+   ],
+   "p_success": 0.8666666666666667,
+   "p_success_ci95": [
+    0.7031831605558306,
+    0.9469043057578189
+   ],
+   "evals_to_target_median_censored": 566.5,
+   "n_reached": 26,
+   "unique_minima_mean": 18.366666666666667,
+   "duplicate_rate": 0.8473684210526315,
+   "unique_low_minima_mean": 0.9666666666666667,
+   "failed_rate": 0.002785515320334262,
+   "prefiltered_per_relax": 0.6913649025069638,
+   "wall_s_mean": 20.199072618399992,
+   "overhead_fraction": 0.24505758622920093,
+   "ms_overhead_per_relax": 41.36436752033521,
+   "relaxations_mean": 119.66666666666667,
+   "usage": {
+    "add O": 12.933333333333334,
+    "rattle 0.1": 48.666666666666664,
+    "rattle 0.3": 15.933333333333334,
+    "hop O": 39.733333333333334
+   }
+  },
+  "ctx_thompson+geometry": {
+   "n_seeds": 30,
+   "final_best_mean": -1.0248850039041002,
+   "final_best_ci95": [
+    -1.0282603308067806,
+    -1.021508672474385
+   ],
+   "final_best_median": -1.0323001479590386,
+   "final_best_iqr": [
+    -1.0323077100034865,
+    -1.0120655390119533
+   ],
+   "p_success": 0.6333333333333333,
+   "p_success_ci95": [
+    0.4551324643360493,
+    0.7812629779598231
+   ],
+   "evals_to_target_median_censored": 451.5,
+   "n_reached": 19,
+   "unique_minima_mean": 16.133333333333333,
+   "duplicate_rate": 0.8608395629672225,
+   "unique_low_minima_mean": 1.0,
+   "failed_rate": 0.004618937644341801,
+   "prefiltered_per_relax": 1.1388568129330254,
+   "wall_s_mean": 22.98356698346667,
+   "overhead_fraction": 0.3271088314218058,
+   "ms_overhead_per_relax": 65.11080604387914,
+   "relaxations_mean": 115.46666666666667,
+   "usage": {
+    "rattle 0.1": 41.333333333333336,
+    "rattle 0.3": 11.3,
+    "add O": 14.933333333333334,
+    "remove O": 2.3666666666666667,
+    "hop O": 45.53333333333333
+   },
+   "vs_baseline": {
+    "mean_diff": -0.018210815601978608,
+    "ci95": [
+     -0.05798477826893099,
+     0.006753029592809834
+    ],
+    "wilcoxon_p": 0.08793856762349606,
+    "wins": 10,
+    "losses": 20,
+    "ties": 0,
+    "p_holm": 0.26381570287048817
+   },
+   "vs_baseline_evals": {
+    "mean_diff": 142.16666666666666,
+    "ci95": [
+     -181.57083333333333,
+     472.47166666666664
+    ],
+    "wilcoxon_p": 0.5642097153338763,
+    "wins": 12,
+    "losses": 15,
+    "p_holm": 0.8322597965598106
+   }
+  },
+  "ucb+geometry": {
+   "n_seeds": 30,
+   "final_best_mean": -1.0121010236190209,
+   "final_best_ci95": [
+    -1.0309604087081363,
+    -0.9770840692562595
+   ],
+   "final_best_median": -1.032312011467316,
+   "final_best_iqr": [
+    -1.0323227781488762,
+    -1.032282846582995
+   ],
+   "p_success": 0.8,
+   "p_success_ci95": [
+    0.6269395261897257,
+    0.9049502189759876
+   ],
+   "evals_to_target_median_censored": 690.0,
+   "n_reached": 24,
+   "unique_minima_mean": 21.033333333333335,
+   "duplicate_rate": 0.814357163871727,
+   "unique_low_minima_mean": 0.9666666666666667,
+   "failed_rate": 0.004138338752586462,
+   "prefiltered_per_relax": 1.3700857227313035,
+   "wall_s_mean": 23.03868117106668,
+   "overhead_fraction": 0.3428330337250023,
+   "ms_overhead_per_relax": 70.04216043954959,
+   "relaxations_mean": 112.76666666666667,
+   "usage": {
+    "rattle 0.1": 30.2,
+    "rattle 0.3": 18.966666666666665,
+    "add O": 22.3,
+    "remove O": 5.2,
+    "hop O": 36.1
+   },
+   "vs_baseline": {
+    "mean_diff": -0.005426835316899374,
+    "ci95": [
+     -0.0552475189387327,
+     0.04441879133666235
+    ],
+    "wilcoxon_p": 0.8871948085725307,
+    "wins": 18,
+    "losses": 12,
+    "ties": 0,
+    "p_holm": 1.0
+   },
+   "vs_baseline_evals": {
+    "mean_diff": 185.2,
+    "ci95": [
+     -226.78333333333333,
+     587.0941666666669
+    ],
+    "wilcoxon_p": 0.4161298982799053,
+    "wins": 16,
+    "losses": 14,
+    "p_holm": 0.8322597965598106
+   }
+  },
+  "thompson+geometry": {
+   "n_seeds": 30,
+   "final_best_mean": -1.026910986529164,
+   "final_best_ci95": [
+    -1.0302861762645985,
+    -1.0235346882989511
+   ],
+   "final_best_median": -1.0323111865091175,
+   "final_best_iqr": [
+    -1.0323199519741741,
+    -1.0171266936630154
+   ],
+   "p_success": 0.7333333333333333,
+   "p_success_ci95": [
+    0.5555169795568831,
+    0.8581750444608938
+   ],
+   "evals_to_target_median_censored": 810.5,
+   "n_reached": 22,
+   "unique_minima_mean": 20.4,
+   "duplicate_rate": 0.8222996515679443,
+   "unique_low_minima_mean": 1.0,
+   "failed_rate": 0.003211678832116788,
+   "prefiltered_per_relax": 1.178978102189781,
+   "wall_s_mean": 22.832621591133325,
+   "overhead_fraction": 0.332379527248286,
+   "ms_overhead_per_relax": 66.4738333164955,
+   "relaxations_mean": 114.16666666666667,
+   "usage": {
+    "rattle 0.3": 11.366666666666667,
+    "add O": 21.166666666666668,
+    "hop O": 45.166666666666664,
+    "remove O": 4.133333333333334,
+    "rattle 0.1": 32.333333333333336
+   },
+   "vs_baseline": {
+    "mean_diff": -0.02023679822704237,
+    "ci95": [
+     -0.061361665750235744,
+     0.0047273220365850665
+    ],
+    "wilcoxon_p": 0.6554384250193834,
+    "wins": 14,
+    "losses": 16,
+    "ties": 0,
+    "p_holm": 1.0
+   },
+   "vs_baseline_evals": {
+    "mean_diff": 198.36666666666667,
+    "ci95": [
+     -86.80083333333333,
+     461.77166666666665
+    ],
+    "wilcoxon_p": 0.09737299925508569,
+    "wins": 9,
+    "losses": 18,
+    "p_holm": 0.29211899776525707
+   }
+  }
+ }
+}

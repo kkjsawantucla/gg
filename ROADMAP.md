@@ -104,7 +104,7 @@ candidates there. The graph archive is a Python list inside a pickle written at 
 ## Phase 4 — Original research
 
 ### P4.1 Adaptive modifier selection (multi-armed bandits) — implemented as experimental policies in 0.5.0; no improvement shown yet
-* **Result (0.5.x)**: with the geometry-aware new-minimum reward UCB beats the x1.05 heuristic (see `docs/research/phase_a.md`, B2/B3); without geometry, and for Thompson/contextual variants, no significant difference; cost-aware reward significantly worse. Open: second benchmark system, EXP3.
+* **Result (0.5.x)**: with the geometry-aware new-minimum reward UCB beats the x1.05 heuristic (see `docs/research/phase_a.md`, B2/B3); without geometry, and for Thompson/contextual variants, no significant difference; cost-aware reward significantly worse. Phase B continued (`docs/research/phase_b.md`): no effect on two lattice-gas systems with a known minimum (3x3, 4x4), EMT replicate -0.30 eV (p=0.07, not significant after correction); EXP3 and novelty-driven selection no better; default unchanged. Open: tolerance transfer, reward ablation on the lattice, site-level context, more seeds.
 * **Hypothesis**: replacing the heuristic ×1.05 weight update by a bandit (Thompson sampling / EXP3) with reward = Ω improvement or novelty per calculator call
   reduces calls to reach the best Ω.
 * **Baseline**: fixed uniform weights and the current `update_modifier_weights`.

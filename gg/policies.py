@@ -21,7 +21,13 @@ Policies (config key ``modifier_policy``, parameters in ``modifier_policy_params
 ``thompson``    Beta-Bernoulli Thompson sampling (Thompson 1933; Chapelle & Li 2011) with
                 fractional rewards (alpha += r, beta += 1 - r) and optional discount ``gamma``.
 
-``ucb`` and ``thompson`` are EXPERIMENTAL. They are not the default because, in the benchmarks in
+``exp3``        EXP3 (Auer et al. 2002, "The nonstochastic multi-armed bandit problem"): exponential
+                weights on importance-weighted rewards, valid for adversarial / non-stationary rewards.
+``novelty_eps`` epsilon-greedy on the mean *novelty* of the structures a modifier produced (needs
+                ``geometry``; with probability ``eps`` a uniformly random modifier), i.e. a selector driven
+                by novelty alone, not by a reward that merely contains a novelty term.
+
+``ucb``, ``thompson``, ``ctx_thompson``, ``exp3`` and ``novelty_eps`` are EXPERIMENTAL. They are not the default because, in the benchmarks in
 ``benchmarks/results``, they have to earn it (see ROADMAP.md / docs/research/).
 
 What is learned is the *mean reward of a modifier in this run*; the reward is defined by
@@ -100,6 +106,7 @@ class ModifierPolicy:
         if self.cost_aware and self.n_updates > 0:
             mean_calls = max(self.n_calls / self.n_updates, 1.0)
             r = min(1.0, r * mean_calls / max(outcome.n_evals, 1))
+        self._outcome = outcome  # for subclasses that learn from more than the scalar reward
         self.n_calls += outcome.n_evals
         self.n_updates += 1
         s = self.stats.setdefault(name, {"n": 0, "reward": 0.0, "calls": 0, "time": 0.0, "new_minimum": 0, "accepted": 0, "failed": 0})
@@ -295,6 +302,98 @@ class ContextualThompsonPolicy(ThompsonPolicy):
         self.cn, self.cs = dict(d["cn"]), dict(d["cs"])
 
 
+class Exp3Policy(ModifierPolicy):
+    """EXP3 (Auer, Cesa-Bianchi, Freund, Schapire 2002). With K available modifiers,
+    p_k = (1 - g) w_k / sum(w) + g / K; after pulling k with reward r (in [0, 1]) the log-weight is
+    increased by g * (r / p_k) / K (importance-weighted, unbiased for any reward sequence).
+    ``gamma`` is the exploration rate (default 0.1). Log-weights are re-centred, so they cannot overflow.
+    A modifier that is unavailable in a step is simply left out of that step's distribution."""
+
+    name = "exp3"
+    excludes_unavailable = True
+
+    def __init__(self, gamma: float = 0.1, **kw):
+        super().__init__(**kw)
+        if not 0 < gamma <= 1:
+            raise ValueError("gamma must be in (0, 1]")
+        self.gamma = float(gamma)
+        self.logw = {}
+        self._p = {}  # probability each modifier had in the last draw
+
+    def _probs(self, names, idx):
+        lw = np.array([self.logw.get(names[i], 0.0) for i in idx])
+        w = np.exp(lw - lw.max())
+        return (1 - self.gamma) * w / w.sum() + self.gamma / len(idx)
+
+    def select(self, names, weights, rng, context=None):
+        idx, _ = self._positive(names, weights)
+        p = self._probs(names, idx)
+        k = int(rng.choice(len(idx), p=p))
+        self._p = {names[i]: float(q) for i, q in zip(idx, p)}
+        return str(names[int(idx[k])])
+
+    def _learn(self, name, r, context=None):
+        p = self._p.get(name)
+        if not p:
+            return
+        K = len(self._p)
+        self.logw[name] = self.logw.get(name, 0.0) + self.gamma * (r / p) / K
+        m = max(self.logw.values())
+        self.logw = {k: v - m for k, v in self.logw.items()}
+
+    def state_dict(self):
+        d = super().state_dict()
+        d.update({"gamma": self.gamma, "logw": self.logw})
+        return d
+
+    def load_state_dict(self, d):
+        super().load_state_dict(d)
+        self.logw = dict(d["logw"])
+
+
+class NoveltyEpsilonPolicy(ModifierPolicy):
+    """Epsilon-greedy toward the modifier whose proposals have the highest mean novelty.
+
+    Novelty (``Outcome.novelty`` in [0, 1]) is the descriptor distance of a relaxed minimum to the
+    nearest stored minimum, saturated at 1 A (needs the ``geometry`` config; without it the value is 0
+    and the policy degenerates to a random choice among ties). The mean is taken over the last
+    observations with an exponential discount ``gamma`` (default 0.95); modifiers that were never
+    tried are tried first. ``eps`` is the probability of a uniformly random pull."""
+
+    name = "novelty_eps"
+    excludes_unavailable = True
+
+    def __init__(self, eps: float = 0.2, gamma: float = 0.95, **kw):
+        super().__init__(**kw)
+        self.eps, self.gamma = float(eps), float(gamma)
+        self.n, self.s = {}, {}
+
+    def select(self, names, weights, rng, context=None):
+        idx, _ = self._positive(names, weights)
+        untried = [int(i) for i in idx if self.n.get(names[i], 0.0) <= 0]
+        if untried:
+            return str(names[untried[int(rng.integers(len(untried)))]])
+        if rng.random() < self.eps:
+            return str(names[int(idx[rng.integers(len(idx))])])
+        mean = np.array([self.s[names[i]] / self.n[names[i]] for i in idx])
+        best = np.flatnonzero(mean >= mean.max() - 1e-12)
+        return str(names[int(idx[best[int(rng.integers(len(best)))]])])
+
+    def _learn(self, name, r, context=None):
+        nov = float(getattr(self, "_outcome", Outcome()).novelty) if self._outcome.status == "converged" else 0.0
+        self.n[name] = self.gamma * self.n.get(name, 0.0) + 1.0
+        self.s[name] = self.gamma * self.s.get(name, 0.0) + nov
+
+    def state_dict(self):
+        d = super().state_dict()
+        d.update({"eps": self.eps, "gamma": self.gamma, "n": self.n, "s": self.s})
+        return d
+
+    def load_state_dict(self, d):
+        super().load_state_dict(d)
+        self.n, self.s = dict(d["n"]), dict(d["s"])
+
+
 POLICIES = {
     "heuristic": HeuristicPolicy,
     "static": StaticPolicy,
@@ -302,8 +401,10 @@ POLICIES = {
     "ucb": UCBPolicy,
     "thompson": ThompsonPolicy,
     "ctx_thompson": ContextualThompsonPolicy,
+    "exp3": Exp3Policy,
+    "novelty_eps": NoveltyEpsilonPolicy,
 }
-EXPERIMENTAL = {"ucb", "thompson", "ctx_thompson"}
+EXPERIMENTAL = {"ucb", "thompson", "ctx_thompson", "exp3", "novelty_eps"}
 
 
 def make_policy(name: str = "heuristic", params: Optional[dict] = None) -> ModifierPolicy:

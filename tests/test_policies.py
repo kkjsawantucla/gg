@@ -32,7 +32,7 @@ def test_heuristic_select_is_the_historical_sampling():
     assert [pol.select(names, w, r1) for _ in range(50)] == [str(r2.choice(names, p=p)) for _ in range(50)]
 
 
-@pytest.mark.parametrize("name", ["ucb", "thompson"])
+@pytest.mark.parametrize("name", ["ucb", "thompson", "exp3"])
 def test_bandits_concentrate_on_the_best_arm(name):
     rng = np.random.default_rng(0)
     # reward of an arm: 0.25 (downhill only) with prob p, so means are 0.05, 0.125, 0.2
@@ -101,7 +101,7 @@ def test_unknown_policy_is_rejected():
         make_policy("nope")
 
 
-@pytest.mark.parametrize("name", ["ucb", "thompson"])
+@pytest.mark.parametrize("name", ["ucb", "thompson", "exp3", "novelty_eps"])
 def test_gcbh_with_bandit_policy_restarts_bit_for_bit(workdir, name):  # noqa: F811
     cfg = CONFIG + f"modifier_policy: {name}\n"
     full = make(cfg)
@@ -168,3 +168,30 @@ def test_novelty_component_of_the_reward():
     assert reward(o) == 0.0  # default weights ignore novelty
     assert reward(o, {"new_minimum": 0.0, "novelty": 1.0}) == pytest.approx(1.0)
     assert reward(Outcome("failed", novelty=1.0), {"novelty": 1.0}) == 0.0
+
+
+def test_exp3_probabilities_are_a_distribution_and_state_roundtrips():
+    pol = make_policy("exp3", {"gamma": 0.2})
+    rng = np.random.default_rng(1)
+    pull(pol, [0.1, 0.9, 0.5], 200, rng)
+    names = ["m0", "m1", "m2"]
+    p = pol._probs(names, [0, 1, 2])
+    assert p.sum() == pytest.approx(1.0) and (p >= 0.2 / 3 - 1e-12).all()  # exploration floor gamma/K
+    assert p[1] == p.max()
+    new = make_policy("exp3", {"gamma": 0.2})
+    new.load_state_dict(pol.state_dict())
+    assert new.logw == pol.logw
+    assert max(pol.logw.values()) == 0.0  # re-centred, cannot overflow
+
+
+def test_novelty_policy_follows_the_most_novel_modifier():
+    pol = make_policy("novelty_eps", {"eps": 0.0})
+    rng = np.random.default_rng(0)
+    names = ["a", "b"]
+    for k, nov in (("a", 0.1), ("b", 0.9), ("a", 0.1), ("b", 0.9)):
+        pol.update(k, Outcome("converged", 1.0, False, True, False, 1, 0.0, novelty=nov))
+    assert {pol.select(names, [1, 1], rng) for _ in range(20)} == {"b"}
+    # a failed relaxation counts as zero novelty
+    for _ in range(40):
+        pol.update("b", Outcome("failed"))
+    assert {pol.select(names, [1, 1], rng) for _ in range(20)} == {"a"}
