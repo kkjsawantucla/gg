@@ -6,8 +6,6 @@ import pandas as pd
 from ase.io import read
 from rich.progress import Progress, BarColumn, TextColumn, TimeElapsedColumn
 
-import sys
-sys.path.insert(0, "/jet/home/ksawant/apps/gg")
 from gg.phase_diag import plot_phase_diagram_from_run
 
 # --- from your file (phase_diag.py) ---

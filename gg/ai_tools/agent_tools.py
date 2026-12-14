@@ -5,7 +5,6 @@ from collections import Counter
 
 import numpy as np
 from ase.io import read
-from openai import OpenAI
 
 
 SYSTEM_CODER = """
@@ -88,11 +87,20 @@ modified_atoms = add_H2O.get_modified_atoms(atoms)
 
 VECTOR_STORE_ID = "vs_696ff974f1a48191960a94c8b2ccef84"
 
-# 1. Configuration
-api_key = os.environ.get("OPENAI_API_KEY")
-if not api_key:
-    raise ValueError("OPENAI_API_KEY must be set to use the OpenAI client.")
-client = OpenAI(api_key=api_key)
+
+
+def _get_client():
+    """Create the OpenAI client lazily so that importing this module needs neither
+    the optional ``openai`` package nor an API key (``pip install gg[ai]``)."""
+    try:
+        from openai import OpenAI  # pylint: disable=import-outside-toplevel
+    except ImportError as exc:
+        raise ImportError("gg.ai_tools needs the optional extra: pip install 'gg[ai]'") from exc
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        raise ValueError("OPENAI_API_KEY must be set to use the OpenAI client.")
+    return OpenAI(api_key=api_key)
+
 
 def extract_final_text(response) -> str:
     """Python SDK returns typed objects, not dicts"""
@@ -131,7 +139,7 @@ def generate_gg_code(
         # Helpful for debugging what got retrieved
         kwargs["include"] = ["file_search_call.results"]
 
-    response = client.responses.create(**kwargs)
+    response = _get_client().responses.create(**kwargs)
     code = extract_final_text(response)
     assert code.strip(), "Model returned no code"
     return code

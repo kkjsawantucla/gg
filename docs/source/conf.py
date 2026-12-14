@@ -3,9 +3,9 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join('..', '..')))
 
 project = 'graph_gcbh'
-copyright = '2024, Kaustubh Sawant'
+copyright = '2024-2026, Kaustubh Sawant'
 author = 'Kaustubh Sawant'
-release = '0.0.1'
+from gg import __version__ as release
 
 # -- General configuration ---------------------------------------------------
 extensions = [

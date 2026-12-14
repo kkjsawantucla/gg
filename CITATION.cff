@@ -1,12 +1,27 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite it as below."
+message: "If you use this software, please cite the preprint below."
+title: "gg: Graph Grand Canonical Basin Hopping"
+version: 0.2.0
+date-released: 2026-12-14
+license: LGPL-2.1-or-later
+repository-code: "https://github.com/kkjsawantucla/gg"
 authors:
   - family-names: Sawant
     given-names: Kaustubh
     orcid: https://orcid.org/0000-0002-9599-3126
-title: "Graph Grand Canonical Basin Hopping"
-version: 0.0.1
-identifiers:
-  - type: doi
-    value: 
-date-released: 2025-05-01
+  - family-names: Sun
+    given-names: Geng
+# NOTE: the preprint DOI and author list below come from the README of this repository.
+# They could not be checked against the ChemRxiv record from the build environment
+# (doi.org / chemrxiv.org unreachable): please verify title, authors and DOI before release.
+preferred-citation:
+  type: article
+  authors:
+    - family-names: Sawant
+      given-names: Kaustubh J.
+    - family-names: Sautet
+      given-names: Philippe
+  title: "Graph-based grand canonical basin hopping"
+  year: 2025
+  journal: "ChemRxiv (preprint)"
+  doi: "10.26434/chemrxiv-2025-t71bx"
