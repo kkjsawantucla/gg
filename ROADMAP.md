@@ -14,7 +14,7 @@
   (`gg.population`, `gg.crossover`; heuristic optimization, not a sampler). First measured result (analytic Cu(111) lattice gas with an exact
   reference, 20 seeds, equal evaluations): walkers/sharing/restarts alone are not better than conventional GCBH; adding crossover is
   suggestive (P(success) 0.85 vs 0.70, paired p = 0.29 vs `gcbh`, 0.036 vs `walkers+shared`, uncorrected) but not established. The Phase B UCB+geometry advantage was **not** reproduced on this second system
-  (`docs/research/phase_c.md`). EMT slab benchmark: see that file. Open: more systems and seeds, Lennard-Jones, multiple comparisons.
+  (`docs/research/phase_c.md`). On the EMT Cu(111)+O/H slab (12 seeds, 3000 evaluations) every four-walker arm, crossover included, was ~1.2 eV *worse* than one conventional walker (0/12 wins); the likely cause (budget split vs descent depth) is untested. Open: more systems and seeds, Lennard-Jones, multiple comparisons.
 * Phases D-E (surrogate, shared chemical-potential search) are not started.
 
 Phase 1 (this release, 0.2.0) made `gg` correct and reproducible: explicit relaxation outcomes, total-Ω Metropolis,

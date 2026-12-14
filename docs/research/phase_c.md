@@ -66,3 +66,24 @@ Reference: all 2^18 occupations enumerated rigidly, the lowest 600 relaxed: best
 
 **Limits**: one small system with a 6-fold degenerate optimum (a 4x4 cell has no exact enumeration here and Add only supports 1-3-fold sites, so fcc(100) 4-fold hollows are unreachable); 20 seeds detect only paired differences of roughly 0.1-0.15 eV; the budget (1200) was chosen after a pilot in which conventional GCBH reached the reference in 3 of 4 seeds at 2000 evaluations, i.e. it was set to avoid a ceiling, which is a design choice that affects every number; Lennard-Jones clusters were not run (single-species grand-canonical LJ has no finite optimum without an artificial bound).
 Two earlier parametrisations of the toy calculator had unintended off-lattice minima (substrate reconstruction, subsurface and stacked O) that made the enumeration not the true minimum; they were discovered by running walkers against the reference and fixed in the calculator, and their results are not reported.
+
+### EMT slab, Cu(111) 3x3x2 + O/H (the Phase A/B system) — `pop_emt_summary.md`, figure `pop_emt_convergence.png`
+Same six-modifier set as `benchmarks/policies.py` (+ Replace O->H, + CutSplice in the crossover arms), mu_O = 0.05, mu_H = 0.06 eV (rugged, not physical), EMT is a software-test model, 12 paired seeds,
+budget 3000 force evaluations counting all walkers and initial relaxations. No reference minimum exists; best known = 3.1217 eV (best found by any run, not proven). The run was
+interrupted once after 64/96 jobs (seeds 0-7); seeds 8-11 were run afterwards with `--seed-start 8` and concatenated (`pop_emt_all.jsonl`, 96 runs). No run reached within 0.05 eV of the best known, so success probabilities are 0 for all arms and uninformative.
+
+| arm (12 seeds) | final best Omega, mean [95% CI] | paired vs `gcbh`: mean diff, wins/losses, Wilcoxon p |
+|---|---|---|
+| gcbh (conventional) | 4.055 [3.930, 4.188] | - |
+| gcbh+geometry | 4.089 | +0.035, 5/7, 0.73 |
+| gcbh+ucb+geometry | 3.834 [3.585, 4.088] | -0.221 [-0.501, +0.042], 6/6, 0.30 |
+| 4 independent walkers | 5.331 | +1.277 [+1.101, +1.443], 0/12, <0.001 |
+| walkers + shared filter | 5.252 | +1.197, 0/12, <0.001 |
+| + elite restarts | 5.250 | +1.196, 0/12, <0.001 |
+| shared + crossover | 5.302 | +1.248, 0/12, <0.001 |
+| + crossover (all) | 5.304 | +1.249, 0/12, <0.001 |
+
+**Reading.** Every four-walker arm is ~1.2 eV *worse* than one conventional walker at the same total evaluations, in 12 of 12 seeds. Accounting was checked (mean total evaluations 3084 vs 3037; the four-walker arms perform more, cheaper relaxations: ~131 vs ~80), so this is a property of the protocol, not a counting error. Within the four-walker family, shared filter, elite restarts and crossover are indistinguishable from plain walkers (paired p >= 0.68).
+`gcbh+ucb+geometry` is the best arm (3.83) but not significantly better than `gcbh` here (p = 0.30; Phase B reported an advantage with 20 seeds on the same system and settings but a different budget/reward configuration, so the two are not directly comparable).
+**Hypothesis (untested)**: on this system the optimum is reached by *depth* - a single walker must accumulate many successive adsorbate additions - and splitting the budget over four walkers leaves each with ~750 evaluations (~35 steps), too few to descend. Crossover cannot help while the elite partners are shallow. A test would be fewer walkers (2), a larger budget, or seeding all walkers from a deeper common start; not done.
+**Limits**: 12 seeds, one system, one budget, EMT, an arbitrary choice of 4 walkers and of epoch length (50 evaluations per walker), and no independent best-known reference.
