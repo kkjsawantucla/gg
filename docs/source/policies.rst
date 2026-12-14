@@ -32,8 +32,9 @@ modifiers themselves, so the same graph modifiers can be reused by any search st
 
 Reward
 ------
-For the learning policies the reward of a proposal that was relaxed is a weighted sum (default 0.5 / 0.25 / 0.25) of
-*new minimum* (post-relaxation, geometry-aware if ``geometry`` is set), *downhill* relative to the current structure,
+For the learning policies the reward of a proposal that was relaxed is a weighted sum (default 0.5 / 0.25 / 0.25; an optional
+fourth term ``novelty`` weights the distance, in units of 3 ``tol_post``, to the nearest stored minimum of the same
+composition, 1 for a new composition; it needs ``geometry``) of *new minimum* (post-relaxation, geometry-aware if ``geometry`` is set), *downhill* relative to the current structure,
 and *new best*; a failed relaxation earns 0. Downhill moves alone are deliberately capped at 0.25 so that a modifier that
 only re-finds known minima cannot dominate. ``cost_aware: true`` divides the reward by the relaxation's force evaluations
 relative to the running mean.
@@ -49,8 +50,17 @@ calculator and ``n_prefiltered`` the proposals discarded before relaxation.
 
 Measured behaviour (read before switching policy)
 -------------------------------------------------
-On a small test system (Cu(111) 3x3x2 + O/H, EMT, six modifiers, 12 seeds, 4000 force evaluations, paired by seed) **no
-experimental policy was significantly better than the default**; a cost-aware Thompson variant was significantly worse.
-EMT is not a validated model of O/H on Cu and the budget was far from convergence, so this is a statement about this
-benchmark only. Tables, figures and scripts: ``benchmarks/`` and ``docs/research/phase_a.md`` in the repository.
-The default therefore stays ``heuristic``.
+On a small test system (Cu(111) 3x3x2 + O/H, EMT, six modifiers, 4000 force evaluations, paired by seed):
+
+* ``ucb``, ``thompson`` and ``ctx_thompson`` **without** ``geometry`` were not distinguishable from the default (12 seeds);
+  a cost-aware Thompson variant was significantly worse.
+* ``ucb`` **together with** ``geometry`` (so that the *new minimum* reward is geometry-aware) lowered the final grand
+  potential: -0.41 eV (20 seeds, p = 0.01) in the exploratory run and -0.63 eV [-0.83, -0.44] (19 of 20 seeds better, p < 1e-4)
+  on 20 fresh seeds. ``heuristic`` + ``geometry`` alone did nothing, so the gain needs both parts.
+* Reward variants (new-minimum only, with a novelty term) were also better than the default heuristic on both seed sets;
+  their ranking among themselves was not stable. A downhill-only reward was not significantly better than the default.
+
+This is **one** system, with EMT (not a validated model of O/H on Cu), far from convergence, and the configurations were
+chosen after a first look at data; the fresh-seed run confirms the direction on this system only. ``heuristic`` therefore
+remains the default; ``modifier_policy: ucb`` with ``geometry`` is the recommended thing to try, and to validate on your system.
+Tables, figures and scripts: ``benchmarks/`` and ``docs/research/phase_a.md`` in the repository.
