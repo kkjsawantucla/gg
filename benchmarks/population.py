@@ -146,12 +146,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--system", choices=list(SYSTEMS), default="lattice")
     ap.add_argument("--seeds", type=int, default=20)
+    ap.add_argument("--seed-start", type=int, default=0, help="first seed index (to resume a partial run into another file)")
     ap.add_argument("--budget", type=int, default=3000)
     ap.add_argument("--arms", default=",".join(ARMS))
     ap.add_argument("--out", required=True)
     ap.add_argument("--procs", type=int, default=4)
     a = ap.parse_args()
-    jobs = [(a.system, arm, s, a.budget) for s in range(a.seeds) for arm in a.arms.split(",")]
+    jobs = [(a.system, arm, s, a.budget) for s in range(a.seed_start, a.seeds) for arm in a.arms.split(",")]
     with Pool(a.procs) as pool, open(a.out, "w") as f:
         for i, r in enumerate(pool.imap_unordered(one, jobs)):
             f.write(json.dumps(r) + "\n"); f.flush()
