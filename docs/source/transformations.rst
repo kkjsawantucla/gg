@@ -142,6 +142,12 @@ Actions
 ``displace: {atoms: [A], vector: V}``                          translate atoms by a vector specification
 =============================================================  ======================================================
 
+``move`` and ``bond`` accept ``fragment: true`` (or a selection): the connected fragment of the moving
+atom (paths through ``adsorbate`` atoms if that selection is defined, never through other pattern
+atoms) moves with it. ``orient`` sets the fragment orientation at the new place: ``normal``
+(default; pointing away from the neighbouring atoms), ``keep`` (rigid translation) or ``random``.
+Placements are tried in random order until every moved atom keeps clear of the others.
+
 ``bond`` directions: ``free`` (away from B's other neighbours, default), ``any``, ``toward:@X``,
 ``away:@X`` or a vector; trial directions are drawn in a cone of ``cone`` degrees (default 75) and
 the first clear one is used. ``length`` defaults to ``bond_scale * (r_cov(A) + r_cov(B))``.

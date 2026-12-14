@@ -43,7 +43,7 @@ from gg.modifiers.modifiers import ParentModifier
 from gg.reference import ReferenceError, get_ref_coeff  # pylint: disable=redefined-builtin
 from gg.selection import Context, ensure_ids, index_of_ids, lattice_direction, mic_vectors
 from gg.transform.patterns import Pattern
-from gg.transform.placement import bonded_positions, generate_sites
+from gg.transform.placement import bonded_positions, generate_sites, random_unit_vectors
 from gg.utils import NoReasonableStructureFound, custom_copy
 from gg.utils_graph import get_unique_atoms
 
@@ -183,34 +183,119 @@ def _add(state: _State, arg, rng):
     state.invalidate()
 
 
-def _relocate(state: _State, lead: int, carry: list, new_pos):
-    atoms = state.atoms
-    offsets = mic_vectors(atoms, atoms.positions[lead], atoms.positions[carry]) if carry else []
-    pos = atoms.positions
-    pos[lead] = new_pos
-    for k, c in enumerate(carry):
-        pos[c] = new_pos + offsets[k]
-    atoms.positions = pos
-    state.mark([lead] + list(carry))
-    state.invalidate()
+def rotation_between(u, n) -> np.ndarray:
+    """Rotation matrix taking direction ``u`` onto direction ``n``."""
+    u = np.asarray(u, float) / np.linalg.norm(u)
+    n = np.asarray(n, float) / np.linalg.norm(n)
+    c = float(u @ n)
+    if c > 1 - 1e-12:
+        return np.eye(3)
+    if c < -1 + 1e-12:  # 180 degrees about any axis perpendicular to u
+        perp = np.cross(u, [1.0, 0, 0] if abs(u[0]) < 0.9 else [0, 1.0, 0])
+        perp /= np.linalg.norm(perp)
+        return 2 * np.outer(perp, perp) - np.eye(3)
+    k = np.cross(u, n)
+    s = np.linalg.norm(k)
+    k /= s
+    kx = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    return np.eye(3) + s * kx + (1 - c) * kx @ kx
+
+
+def _carried(state: _State, arg, lead: int) -> list:
+    """Atoms moving rigidly with ``lead``: explicit ``carry`` labels plus, with ``fragment``, the
+    connected fragment of ``lead`` (graph paths through atoms of the ``fragment`` selection, default
+    ``adsorbate`` if defined else everything, never through other pattern atoms or the substrate)."""
+    carry = state.targets(arg.get("carry", []))
+    frag = arg.get("fragment", False)
+    if frag:
+        ctx = state.ctx()
+        spec = frag if not isinstance(frag, bool) else ("adsorbate" if "adsorbate" in ctx.named else "all")
+        allowed = ctx.mask(spec)
+        for lab, i in ctx.labels.items():  # other pattern atoms are boundaries
+            allowed[i] = False
+        allowed[carry] = True
+        seen, stack = {lead}, [lead]
+        while stack:
+            a = stack.pop()
+            for b in ctx.graph.neighbors(a):
+                if b not in seen and allowed[b]:
+                    seen.add(b)
+                    stack.append(b)
+        carry = list(dict.fromkeys(carry + sorted(seen - {lead})))
+    return carry
+
+
+def _outward(ctx: Context, p, moving) -> np.ndarray:
+    """Direction away from the non-moving atoms near ``p`` (orientation of carried fragments)."""
+    keep = np.ones(ctx.n, bool)
+    keep[list(moving)] = False
+    vec = mic_vectors(ctx.atoms, p, ctx.atoms.positions[keep])
+    d = np.linalg.norm(vec, axis=1)
+    near = vec[d < 3.5]
+    if len(near) == 0:
+        return np.array([0.0, 0.0, 1.0])
+    out = -near.mean(axis=0)
+    return out / np.linalg.norm(out) if np.linalg.norm(out) > 1e-6 else np.array([0.0, 0.0, 1.0])
+
+
+def _try_relocate(state: _State, lead: int, carry: list, positions, orient, rng, what):
+    """Move ``lead`` (+ ``carry``) to the first position whose moved atoms all keep clear of the
+    others. ``orient``: ``keep`` (rigid translation), ``normal`` (point the fragment away from the
+    neighbouring atoms) or ``random`` (random fragment orientation)."""
+    atoms, ctx = state.atoms, state.ctx()
+    moving = [lead] + list(carry)
+    offsets = mic_vectors(atoms, atoms.positions[lead], atoms.positions[carry]) if carry else np.zeros((0, 3))
+    others = np.ones(len(atoms), bool)
+    others[moving] = False
+    ce = state.rule.contact_error
+    radii = (1.0 - ce) * covalent_radii[atoms.numbers]
+    for p in positions:
+        p = np.asarray(p, float)
+        off = offsets
+        if len(carry) and orient != "keep":
+            u = offsets.mean(axis=0)
+            if orient == "random":
+                rot = rotation_between([0, 0, 1.0], random_unit_vectors(rng, 1)[0])
+            elif np.linalg.norm(u) > 1e-6:
+                rot = rotation_between(u, _outward(ctx, p, moving))
+            else:
+                rot = np.eye(3)
+            off = offsets @ rot.T
+        new = np.vstack([p, p + off])
+        ok = True
+        if others.any():
+            for k, m in enumerate(moving):
+                d = np.linalg.norm(mic_vectors(atoms, new[k], atoms.positions[others]), axis=1)
+                if np.any(d < radii[m] + radii[others]):
+                    ok = False
+                    break
+        if ok:
+            pos = atoms.positions
+            pos[moving] = new
+            atoms.positions = pos
+            state.mark(moving)
+            state.invalidate()
+            return
+    raise TransformationError(f"no valid site for {what}")
 
 
 @register_action("move")
 def _move(state: _State, arg, rng):
     lead = state.index(arg["atom"])
-    carry = state.targets(arg.get("carry", []))
+    carry = _carried(state, arg, lead)
     ctx = state.ctx()
     element = state.atoms[lead].symbol
-    pos = _pick(generate_sites(ctx, arg["to"], element, [lead] + carry, state.rule.contact_error),
-                rng, f"moving {arg['atom']}")
-    _relocate(state, lead, carry, pos)
+    positions = generate_sites(ctx, arg["to"], element, [lead] + carry, state.rule.contact_error)
+    order = rng.permutation(len(positions)) if positions else []
+    _try_relocate(state, lead, carry, [positions[k] for k in order], arg.get("orient", "normal"), rng,
+                  f"moving {arg['atom']}")
 
 
 @register_action("bond")
 def _bond(state: _State, arg, rng):
     lead = state.index(arg["atom"])
     target = state.index(arg["to"])
-    carry = state.targets(arg.get("carry", []))
+    carry = _carried(state, arg, lead)
     ctx = state.ctx()
     positions = bonded_positions(
         ctx, target, state.atoms[lead].symbol, rng, length=arg.get("length"),
@@ -218,9 +303,8 @@ def _bond(state: _State, arg, rng):
         contact_error=state.rule.contact_error, cone=float(arg.get("cone", 75.0)),
         bond_scale=float(arg.get("bond_scale", 1.0)),
     )
-    if not positions:
-        raise TransformationError(f"no clear position to bond {arg['atom']} to {arg['to']}")
-    _relocate(state, lead, carry, positions[0])
+    _try_relocate(state, lead, carry, positions, arg.get("orient", "normal"), rng,
+                  f"bonding {arg['atom']} to {arg['to']}")
 
 
 def draw_vector(spec, atoms: Atoms, rng: np.random.Generator) -> np.ndarray:

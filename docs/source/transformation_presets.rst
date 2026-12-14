@@ -88,3 +88,39 @@ Example (CeO2 / TiO2):
       O_hop:       {preset: vacancy_migration, element: O, select: mobile, host: all}
       O_frenkel:   {preset: frenkel, element: O, select: mobile, host: all, exposed: false}
       Ce_schottky: {preset: schottky, cation: Ce, anion: O, select: mobile}
+
+Molecules: dissociation, association, proton transfer
+-----------------------------------------------------
+
+=====================  ==========================================================  ==========================
+Preset                 Parameters                                                  Checks
+=====================  ==========================================================  ==========================
+``dissociate``         ``bond: [A, B]``, ``select``, ``select_moving``,             A-B broken, composition
+                       ``max_distance`` (4.0), ``min_distance``, ``surface``,
+                       ``fragment`` (true)
+``associate``          ``pair: [A, B]``, ``select``, ``select_moving``,             A-B formed, composition
+                       ``max_distance`` (4.0), ``fragment``, ``direction``
+``hydrogenate``        ``acceptor``, ``select``, ``select_hydrogen``,               acceptor-H formed
+                       ``max_distance``
+``dehydrogenate``      ``donor``, ``select``, ``max_distance``                      donor-H broken
+``transfer``           ``element``, ``donor``, ``acceptor``, ``max_distance``       acceptor-X formed,
+                       (donor-acceptor), ``direction`` (``toward:@D``)             donor-X broken
+``proton_transfer``    ``donor`` (O), ``acceptor`` (O), ``max_distance`` (3.2)      as ``transfer`` with H
+=====================  ==========================================================  ==========================
+
+Typical uses (``select: adsorbate`` keeps substrate atoms out of the pattern):
+
+.. code-block:: yaml
+
+    modifiers:
+      H2O_split:  {preset: dissociate, bond: [O, H], select: adsorbate}      # H2O -> OH + H
+      O2_split:   {preset: dissociate, bond: [O, O], select: adsorbate}      # O2  -> 2 O
+      CO2_split:  {preset: dissociate, bond: [C, O], select: adsorbate}      # CO2 -> CO + O
+      OH_H:       {preset: associate,  pair: [O, H], select: adsorbate}      # OH + H -> H2O
+      H_hop:      {preset: proton_transfer, donor: O, acceptor: O, max_distance: 3.2}
+
+Dissociation moves the fragment containing B (``fragment: true``) to an adsorption site within
+``max_distance`` of A and verifies that A-B is no longer connected; association places B (and its
+fragment) at bonding distance from A and verifies the new connection. Both conserve composition and
+never assume which products are favourable. Concerted transformations (several bonds changing at
+once) are ordinary rules with several actions, e.g. ``[{move: ...}, {bond: ...}]`` on one pattern.
