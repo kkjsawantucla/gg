@@ -353,7 +353,7 @@ class Gcbh(Dynamics):
     def _archive_add(self, atoms, kind="minimum", **meta):
         record = self.archive.add(
             atoms, kind=kind, step=self.c["nsteps"], seed=self.c["seed"],
-            calculator=type(self.calc).__name__, gg=__version__, **meta,
+            calculator=type(self.calc).__name__, gg=__version__, evals=self.c["n_evals"], **meta,
         )
         self._sync_archive_counts()
         return record
