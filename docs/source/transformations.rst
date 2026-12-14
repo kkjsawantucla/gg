@@ -303,8 +303,9 @@ Known limitations:
   particles.
 * ``swap`` exchanges positions: tags and per-atom arrays travel with the atoms. Define structural
   regions geometrically (depth, layers, coordinates) when exchanges are frequent.
-* Persistent ids (``gg_id``) survive within a Python process and ASE relaxations; calculators that
-  re-read structures from files drop them, after which fresh ids are assigned.
-* The historical ``atoms_to_graph`` used by ``Gcbh`` for uniqueness refuses cells in which an atom sees
-  the same neighbour through two periodic images; use cells larger than about twice the largest bond
-  cutoff (e.g. 3x3 CeO2(111) rather than 2x2).
+* Persistent ids (``gg_id``), tags, constraints, initial magnetic moments/charges and custom per-atom
+  arrays survive ASE relaxations, ``.traj``/extended-XYZ files (packed into ``atoms.info``), the minima
+  archive, external optimizer scripts and VASP output (``gg_atoms.json`` sidecar, ``ase-sort.dat``).
+  Correspondence is never inferred from positions: see :mod:`gg.identity` and :doc:`migration`.
+* Small periodic cells are supported: bonds to several images of a neighbour and to an atom's own
+  image are kept (see :mod:`gg.graph`).

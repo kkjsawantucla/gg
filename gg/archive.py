@@ -27,6 +27,7 @@ from gg.descriptors import (
     descriptor_distance, rdf_descriptor, sorted_distance_descriptor, sorted_distance_metric,
 )
 from gg.graph import GRAPH_VERSION
+from gg.identity import pack, unpack
 from gg.utils_graph import graph_fingerprint, graphs_equivalent
 
 FORMAT_VERSION = 1
@@ -180,14 +181,17 @@ class MinimaArchive:
         return len(self.records)
 
     def _write_structure(self, atoms: Atoms) -> int:
-        self._writer.write(atoms.copy())  # plain structure; energy lives in the record
+        # plain structure (energy lives in the record) + packed ids / custom arrays (gg.identity)
+        a = atoms.copy()
+        a.calc = None
+        self._writer.write(pack(a))
         self.n_structures += 1
         return self.n_structures - 1
 
     def read_structure(self, index: int) -> Atoms:
         """The structure with trajectory index ``index``."""
         with Trajectory(self.traj_path) as traj:
-            return traj[index]
+            return unpack(traj[index])
 
     def structure(self, record: dict, which: str = "structure") -> Atoms:
         return self.read_structure(record[which])

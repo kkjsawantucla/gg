@@ -40,6 +40,7 @@ from gg.utils import (
     extract_final_energy_from_oszicar,
     extract_final_energy_from_outlog,
 )
+from gg.identity import IdentityError, pack, restore_from_sidecar, transfer, write_sidecar
 from gg.utils_graph import atoms_to_graph
 from gg.archive import MinimaArchive
 from gg.policies import Outcome, make_policy, EXPERIMENTAL
@@ -1078,7 +1079,7 @@ class Gcbh(Dynamics):
         }
         if status == "converged":
             self._write_vasp(atoms, os.path.join(subdir, "CONTCAR"))
-            final = atoms.copy()
+            final = pack(atoms.copy())  # ids and custom arrays survive the .traj file
             final.calc = SinglePointCalculator(final, energy=result.energy)
             final.write(os.path.join(subdir, "final.traj"))
         else:  # diagnostics only, deliberately not named CONTCAR
@@ -1274,7 +1275,7 @@ class GcbhFlexOpt(Gcbh):
             record = json.load(f)
         if record.get("status") != "converged" or record.get("input_hash") != _input_hash(atoms):
             return None
-        out = read(final_path)
+        out = transfer(read(final_path), atoms, strict=False)
         out.calc = SinglePointCalculator(out, energy=record["energy"])
         self.logtxt(f"Reusing completed calculation in {subdir}")
         return OptResult(out, float(record["energy"]), "converged", "reused", record.get("nsteps"), record.get("fmax"))
@@ -1299,7 +1300,8 @@ class GcbhFlexOpt(Gcbh):
             if not os.path.isfile(file):
                 raise FileNotFoundError(f"Required optimization file {file} is missing")
             shutil.copy(os.path.join(topdir, file), os.path.join(subdir, file))
-        atoms.write(os.path.join(subdir, "input.traj"))
+        pack(atoms.copy()).write(os.path.join(subdir, "input.traj"))
+        write_sidecar(atoms, subdir)
 
         try:
             proc = subprocess.run(
@@ -1317,6 +1319,10 @@ class GcbhFlexOpt(Gcbh):
             en = out.get_potential_energy()
         except Exception as exc:  # pylint: disable=broad-except
             return self._external_failure(subdir, atoms, f"cannot read result: {exc}", in_hash)
+        try:  # identities, tags, constraints, magmoms ... by explicit correspondence only
+            transfer(out, atoms, sort_file=os.path.join(subdir, "ase-sort.dat"))
+        except IdentityError as exc:
+            return self._external_failure(subdir, atoms, f"atom identities lost: {exc}", in_hash)
         fmax_final, converged, msg = None, True, ""
         try:
             fmax_final = float(np.sqrt((out.get_forces() ** 2).sum(axis=1)).max())
@@ -1399,6 +1405,7 @@ class GcbhFlexOpt(Gcbh):
                         # Write the POSCAR file in VASP format.
                         poscar_file = os.path.join(subfolder, "POSCAR")
                         struct.write(poscar_file, format="vasp")
+                        write_sidecar(struct, subfolder)  # restored by update_lowest_energy
 
                         # Copy any additional required files into the new subfolder.
                         for file in self.copied_files:
@@ -1453,7 +1460,7 @@ class GcbhFlexOpt(Gcbh):
                         "The energy should be output in out.log or OSZICAR"
                     )
                 if en is not None:
-                    atoms = read(contcar_path, format="vasp")
+                    atoms = restore_from_sidecar(read(contcar_path, format="vasp"), root)
                     fn = self.grand_potential(atoms, en)
 
                     if fn < best_fe:
