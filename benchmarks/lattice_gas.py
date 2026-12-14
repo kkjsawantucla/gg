@@ -23,9 +23,11 @@ PARAMS = dict(D=0.5, a=3.0, r0=2.0, A=8.4, rho=0.6, r2=3.61, B=0.05, w=0.4, r3=5
 class LatticeGas(Calculator):
     implemented_properties = ["energy", "forces"]
 
-    def __init__(self, **kw):
+    def __init__(self, ref=None, **kw):
+        """``ref``: ideal Cu positions (in atom order) for the restoring force; ``slab()`` supplies them."""
         super().__init__()
         self.p = {**PARAMS, **kw}
+        self._ref = None if ref is None else np.asarray(ref, float).copy()
 
     def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
         super().calculate(atoms, properties, system_changes)
@@ -74,7 +76,7 @@ def slab(n=4, calc=True):
     s = fcc100("Cu", (n, n, 2), vacuum=5.0)
     s.set_constraint(FixAtoms([a.index for a in s if a.tag == 2]))
     if calc:
-        s.calc = LatticeGas()
+        s.calc = LatticeGas(ref=s.positions[[a.symbol == 'Cu' for a in s]])
     return s
 
 
