@@ -55,21 +55,8 @@ Policy statistics and bandit state are stored in ``current_status.pkl``; a resta
 ``Gcbh.c["n_evals"]`` counts force evaluations (relaxation steps + 1 per relaxation), ``n_relax`` the relaxations sent to the
 calculator and ``n_prefiltered`` the proposals discarded before relaxation.
 
-Measured behaviour (read before switching policy)
--------------------------------------------------
-On a small test system (Cu(111) 3x3x2 + O/H, EMT, six modifiers, 4000 force evaluations, paired by seed):
-
-* ``ucb``, ``thompson`` and ``ctx_thompson`` **without** ``geometry`` were not distinguishable from the default (12 seeds);
-  a cost-aware Thompson variant was significantly worse.
-* ``ucb`` **together with** ``geometry`` (so that the *new minimum* reward is geometry-aware) lowered the final grand
-  potential: -0.41 eV (20 seeds, p = 0.01) in the exploratory run and -0.63 eV [-0.83, -0.44] (19 of 20 seeds better, p < 1e-4)
-  on 20 fresh seeds. ``heuristic`` + ``geometry`` alone did nothing, so the gain needs both parts.
-* Reward variants (new-minimum only, with a novelty term) were also better than the default heuristic on both seed sets;
-  their ranking among themselves was not stable. A downhill-only reward was not significantly better than the default.
-
-**Second-system check (Phase B, continued):** on two analytic lattice-gas systems with an exactly known global minimum (O/Cu(111) 3x3 and 4x4), ``ucb`` + ``geometry``, ``thompson`` + ``geometry`` and ``ctx_thompson`` + ``geometry`` did **not** reach the known minimum faster or more often than the default (30 and 19 paired seeds); a third EMT replicate gave -0.30 eV (18 seeds, p = 0.07, not significant after correction). ``exp3`` and ``novelty_eps`` were no better. Treat the EMT gain as unconfirmed; see ``docs/research/phase_b.md``.
-
-This is **one** EMT system, with EMT (not a validated model of O/H on Cu), far from convergence, and the configurations were
-chosen after a first look at data; the fresh-seed run confirms the direction on this system only. ``heuristic`` therefore
-remains the default; ``modifier_policy: ucb`` with ``geometry`` is the recommended thing to try, and to validate on your system.
-Tables, figures and scripts: ``benchmarks/`` and ``docs/research/phase_a.md`` in the repository.
+Stagnation options
+------------------
+The opt-in ``stagnation`` block (see :doc:`GCBH`) acts after ``steps`` steps without a new best: ``restart`` (default true)
+jumps to a low-Omega archived minimum, ``temp_boost`` multiplies the temperature (capped by ``max_temp``), and ``rattle_scale``
+multiplies ``stdev`` of modifiers that have one (``Rattle``) while the search is stagnating.
