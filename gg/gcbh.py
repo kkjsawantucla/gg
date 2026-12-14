@@ -59,7 +59,7 @@ CHECKPOINT_VERSION = 2
 STATE_KEYS = (
     "energy", "fe", "fe_min", "no_impr_step", "nsteps", "mod_weights", "graphs", "acc_hist",
     "temp", "opt_on", "n_failed", "failures", "n_traj", "n_lm", "seed", "n_archive", "n_struct",
-    "n_evals", "n_relax", "n_prefiltered", "policy_state", "n_restarts", "last_restart",
+    "n_evals", "n_relax", "n_prefiltered", "policy_state", "n_restarts", "last_restart", "n_perturbed", "n_boosted",
 )
 
 
@@ -220,8 +220,13 @@ class Gcbh(Dynamics):
             # stagnation handling (heuristic, opt-in): after ``steps`` steps without a new best,
             # restart the walker from a low-Omega archived minimum that differs from the current
             # structure (``pool`` lowest minima, descriptor distance > ``min_distance`` A);
-            # ``temp_boost`` multiplies the optimization temperature until the next improvement.
-            "stagnation": None,  # e.g. {steps: 15, pool: 8, min_distance: 0.3, temp_boost: 1.0}
+            # ``temp_boost`` multiplies the optimization temperature at each restart (capped by
+            # ``max_temp``; it is NOT reset by an improvement, only by the adaptive temperature).
+            # ``restart: false`` disables the restart itself (to test the two options below alone).
+            # ``rattle_scale`` multiplies ``stdev`` of every modifier that has one (Rattle) while
+            # ``no_impr_step >= steps`` (opt-in, Phase B; the factor is a pure function of the
+            # checkpointed ``no_impr_step``, so no extra state is needed to restart).
+            "stagnation": None,  # e.g. {steps: 15, pool: 8, min_distance: 0.3, temp_boost: 1.0, rattle_scale: 1.0}
         }
         self.optimizer = optimizer
         if config_file:
@@ -344,6 +349,8 @@ class Gcbh(Dynamics):
                 "policy_state": None,  # modifier policy statistics / bandit state
                 "n_restarts": 0,  # stagnation restarts performed
                 "last_restart": 0,  # nsteps of the last restart
+                "n_boosted": 0,  # temperature boosts applied by the stagnation trigger
+                "n_perturbed": 0,  # steps run with stagnation-scaled rattle (stagnation.rattle_scale)
             }
         )
 
@@ -763,6 +770,7 @@ class Gcbh(Dynamics):
                 )
                 break
             self._maybe_restart()
+            self._scale_perturbation()
             self.logtxt(
                 f"{step}-------------------------------------------------------"
             )
@@ -852,6 +860,12 @@ class Gcbh(Dynamics):
             return
         if self.c["nsteps"] - self.c["last_restart"] < cfg.get("steps", 15):
             return
+        if not cfg.get("restart", True):  # trigger only: temperature boost without changing the structure
+            self.c["last_restart"] = self.c["nsteps"]
+            if cfg.get("temp_boost", 1.0) != 1.0:
+                self.c["temp"] = min(self.c["temp"] * cfg["temp_boost"], self.c["max_temp"])
+                self.c["n_boosted"] += 1
+            return
         from gg.descriptors import sorted_distance_descriptor, sorted_distance_metric
 
         here = sorted_distance_descriptor(self.atoms, 4.0)
@@ -874,6 +888,20 @@ class Gcbh(Dynamics):
         self.logtxt(f'Stagnation restart {self.c["n_restarts"]}: Omega {r["omega"]:.4f} ({r["formula"]})')
         if cfg.get("temp_boost", 1.0) != 1.0:
             self.c["temp"] = min(self.c["temp"] * cfg["temp_boost"], self.c["max_temp"])
+            self.c["n_boosted"] += 1
+
+    def _scale_perturbation(self):
+        """``stagnation.rattle_scale``: stronger rattling while the search is stagnating."""
+        cfg = self.c["stagnation"]
+        if not cfg or float(cfg.get("rattle_scale", 1.0)) == 1.0:
+            return
+        stagnating = self.c["no_impr_step"] >= cfg.get("steps", 15)
+        for mod in self.structure_modifiers.values():
+            if hasattr(mod, "stdev"):
+                if not hasattr(mod, "_stdev0"):
+                    mod._stdev0 = mod.stdev
+                mod.stdev = mod._stdev0 * (float(cfg["rattle_scale"]) if stagnating else 1.0)
+        self.c["n_perturbed"] += int(stagnating)
 
     def _record_failure(self, modifier_name: str, result: OptResult):
         """Keep diagnostics of a rejected relaxation; it never touches the archives or graphs."""
