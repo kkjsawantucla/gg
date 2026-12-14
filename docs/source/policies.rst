@@ -32,8 +32,9 @@ modifiers themselves, so the same graph modifiers can be reused by any search st
 
 Reward
 ------
-For the learning policies the reward of a proposal that was relaxed is a weighted sum (default 0.5 / 0.25 / 0.25) of
-*new minimum* (post-relaxation, geometry-aware if ``geometry`` is set), *downhill* relative to the current structure,
+For the learning policies the reward of a proposal that was relaxed is a weighted sum (default 0.5 / 0.25 / 0.25; an optional
+fourth term ``novelty`` weights the distance, in units of 3 ``tol_post``, to the nearest stored minimum of the same
+composition, 1 for a new composition; it needs ``geometry``) of *new minimum* (post-relaxation, geometry-aware if ``geometry`` is set), *downhill* relative to the current structure,
 and *new best*; a failed relaxation earns 0. Downhill moves alone are deliberately capped at 0.25 so that a modifier that
 only re-finds known minima cannot dominate. ``cost_aware: true`` divides the reward by the relaxation's force evaluations
 relative to the running mean.

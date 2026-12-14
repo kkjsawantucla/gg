@@ -59,7 +59,7 @@ CHECKPOINT_VERSION = 2
 STATE_KEYS = (
     "energy", "fe", "fe_min", "no_impr_step", "nsteps", "mod_weights", "graphs", "acc_hist",
     "temp", "opt_on", "n_failed", "failures", "n_traj", "n_lm", "seed", "n_archive", "n_struct",
-    "n_evals", "n_relax", "n_prefiltered", "policy_state",
+    "n_evals", "n_relax", "n_prefiltered", "policy_state", "n_restarts", "last_restart",
 )
 
 
@@ -217,6 +217,11 @@ class Gcbh(Dynamics):
             "modifier_policy_params": {},
             # geometry-aware uniqueness (see gg.archive / gg.descriptors); None: graph only (historical)
             "geometry": None,
+            # stagnation handling (heuristic, opt-in): after ``steps`` steps without a new best,
+            # restart the walker from a low-Omega archived minimum that differs from the current
+            # structure (``pool`` lowest minima, descriptor distance > ``min_distance`` A);
+            # ``temp_boost`` multiplies the optimization temperature until the next improvement.
+            "stagnation": None,  # e.g. {steps: 15, pool: 8, min_distance: 0.3, temp_boost: 1.0}
         }
         self.optimizer = optimizer
         if config_file:
@@ -337,6 +342,8 @@ class Gcbh(Dynamics):
                 "n_relax": 0,  # relaxations sent to the calculator (failed ones included)
                 "n_prefiltered": 0,  # proposals discarded before relaxation by the visited filter
                 "policy_state": None,  # modifier policy statistics / bandit state
+                "n_restarts": 0,  # stagnation restarts performed
+                "last_restart": 0,  # nsteps of the last restart
             }
         )
 
@@ -755,6 +762,7 @@ class Gcbh(Dynamics):
                     f'The best solution has not improved after {self.c["no_impr_step"]} steps'
                 )
                 break
+            self._maybe_restart()
             self.logtxt(
                 f"{step}-------------------------------------------------------"
             )
@@ -831,6 +839,41 @@ class Gcbh(Dynamics):
                 raise RuntimeError(
                     f"Program does not find a good structure after {trials+1} tests"
                 )
+
+    def _maybe_restart(self):
+        """Stagnation handling (``stagnation`` config): jump to a different low-Omega minimum.
+
+        This is a heuristic search move, not a sampling move: it breaks detailed balance on
+        purpose. Candidates are the ``pool`` lowest-Omega relaxed minima of the archive whose
+        sorted-distance descriptor differs from the current structure by more than
+        ``min_distance`` (a different composition always qualifies); one is drawn uniformly."""
+        cfg = self.c["stagnation"]
+        if not cfg or self.c["no_impr_step"] < cfg.get("steps", 15):
+            return
+        if self.c["nsteps"] - self.c["last_restart"] < cfg.get("steps", 15):
+            return
+        from gg.descriptors import sorted_distance_descriptor, sorted_distance_metric
+
+        here = sorted_distance_descriptor(self.atoms, 4.0)
+        recs = [r for r in self.archive.records if r.get("omega") is not None and r.get("kind") != "candidate"]
+        recs.sort(key=lambda r: r["omega"])
+        far = []
+        for r in recs[: cfg.get("pool", 8)]:
+            other = self.archive.read_structure(r["structure"])
+            if sorted_distance_metric(here, sorted_distance_descriptor(other, 4.0)) > cfg.get("min_distance", 0.3):
+                far.append(r)
+        self.c["last_restart"] = self.c["nsteps"]
+        if not far:
+            return
+        r = far[int(self.rng.integers(len(far)))]
+        new = self.archive.read_structure(r["structure"])
+        new.calc = self.calc
+        self.atoms = new
+        self.c["fe"], self.c["energy"] = r["omega"], r["energy"]
+        self.c["n_restarts"] += 1
+        self.logtxt(f'Stagnation restart {self.c["n_restarts"]}: Omega {r["omega"]:.4f} ({r["formula"]})')
+        if cfg.get("temp_boost", 1.0) != 1.0:
+            self.c["temp"] = min(self.c["temp"] * cfg["temp_boost"], self.c["max_temp"])
 
     def _record_failure(self, modifier_name: str, result: OptResult):
         """Keep diagnostics of a rejected relaxation; it never touches the archives or graphs."""
@@ -918,7 +961,8 @@ class Gcbh(Dynamics):
         self.policy.update(
             modifier_name,
             Outcome(
-                "converged", delta, accept, bool(record.get("new_minimum", True)), improved_best, n_evals, wall
+                "converged", delta, accept, bool(record.get("new_minimum", True)), improved_best, n_evals, wall,
+                novelty=float(record.get("novelty", 0.0)),
             ),
             context=getattr(self, "_sel_context", None),
         )

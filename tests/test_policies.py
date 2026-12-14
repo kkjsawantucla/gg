@@ -161,3 +161,10 @@ def test_gcbh_runs_with_contextual_policy_and_restarts(workdir):  # noqa: F811
     again.run(steps=3)
     assert fingerprint(again) == ref
     assert any("|" in k for k in again.policy.cn)  # contexts were recorded
+
+
+def test_novelty_component_of_the_reward():
+    o = Outcome("converged", 1.0, False, False, False, novelty=1.0)
+    assert reward(o) == 0.0  # default weights ignore novelty
+    assert reward(o, {"new_minimum": 0.0, "novelty": 1.0}) == pytest.approx(1.0)
+    assert reward(Outcome("failed", novelty=1.0), {"novelty": 1.0}) == 0.0

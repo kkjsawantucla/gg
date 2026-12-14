@@ -51,9 +51,10 @@ class Outcome:
     improved_best: bool = False  # new lowest grand potential of the run
     n_evals: int = 1  # force evaluations used by the relaxation
     wall_time: float = 0.0  # seconds
+    novelty: float = 0.0  # in [0, 1]: distance to the nearest stored minimum (needs ``geometry``)
 
 
-DEFAULT_REWARD = {"new_minimum": 0.5, "downhill": 0.25, "best": 0.25}
+DEFAULT_REWARD = {"new_minimum": 0.5, "downhill": 0.25, "best": 0.25}  # optional extra key: "novelty"
 
 
 def reward(outcome: Outcome, weights: Optional[dict] = None) -> float:
@@ -68,6 +69,7 @@ def reward(outcome: Outcome, weights: Optional[dict] = None) -> float:
         w.get("new_minimum", 0.0) * float(outcome.new_minimum)
         + w.get("downhill", 0.0) * float(outcome.delta_omega is not None and outcome.delta_omega < 0)
         + w.get("best", 0.0) * float(outcome.improved_best)
+        + w.get("novelty", 0.0) * float(outcome.novelty)
     )
     total = sum(w.values())
     return r / total if total > 0 else 0.0
