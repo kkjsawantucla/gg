@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gg"
+dynamic = ["version"]
+description = "Graph-based grand canonical basin hopping (Graph-GCBH) for atomistic structure search"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "LGPL-2.1-or-later"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Kaustubh Sawant" },
+    { name = "Geng Sun" },
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+# Core dependencies are exactly what the core package imports. Everything works offline.
+dependencies = [
+    "numpy",
+    "scipy",
+    "ase>=3.22",
+    "networkx",
+    "pandas",
+    "matplotlib",
+    "PyYAML",
+    "rich",
+]
+
+[project.optional-dependencies]
+# Natural-language code generation helpers (gg.ai_tools); needs network + API key.
+ai = ["openai"]
+test = ["pytest"]
+docs = ["sphinx", "sphinx-rtd-theme", "sphinxext-opengraph"]
+
+[project.urls]
+Homepage = "https://github.com/kkjsawantucla/gg"
+Documentation = "https://graph-gcbh.readthedocs.io"
+
+[tool.setuptools]
+script-files = ["bin/add_mono", "bin/add_bi"]
+
+[tool.setuptools.dynamic]
+version = { attr = "gg.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["gg", "gg.*"]
+
+[tool.setuptools.package-data]
+"gg.ai_tools" = ["*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::FutureWarning:ase.*"]

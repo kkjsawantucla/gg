@@ -8,12 +8,13 @@ Prerequisites
 -------------
 Make sure you have the following prerequisites installed on your system:
 
-- python (>=3.6)
-- numPy
-- ase
+- python (>=3.10)
+- numpy, scipy, pandas, matplotlib
+- ase (>=3.22)
 - networkx
-- pandas
-- PyYAML
+- PyYAML, rich
+
+Optional: ``pip install ".[ai]"`` for the natural-language code helpers (needs an OpenAI key).
 
 
 Installing the Software

@@ -1,9 +1,7 @@
 """ Utilities for graph manipulation """
 
 from typing import Union
-from concurrent.futures import ProcessPoolExecutor
-from itertools import repeat
-from functools import partial
+import weakref
 import networkx as nx
 from networkx import Graph
 from networkx.algorithms import weisfeiler_lehman_graph_hash
@@ -41,14 +39,8 @@ def relative_position(atoms: Atoms, neighbor: int, offset: np.array) -> np.array
 
 
 def node_match(n1: dict, n2: dict) -> bool:
-    """
-    Args:
-        n1 (str):
-        n2 (str):
-    Returns:
-        Boolean:
-    """
-    return n1["symbol"] == n2["symbol"]
+    """Nodes match if they have the same element and (for rooted subgraphs) the same role."""
+    return n1["symbol"] == n2["symbol"] and n1.get("is_center", False) == n2.get("is_center", False)
 
 
 def is_cycle(g: Graph, nodes: list) -> bool:
@@ -141,58 +133,74 @@ def atoms_to_graph(
     return g
 
 
-def get_graph_hash(graph: Graph) -> hash:
-    """Generate a hash for the graph using node degrees and chemical symbols."""
-    degrees = sorted(dict(graph.degree()).values())  # Degree sequence
-    elements = sorted([data["symbol"] for _, data in graph.nodes(data=True)])
-    return hash((tuple(degrees), tuple(elements)))
+def get_wl_hash(graph: Graph, iterations: int = 3, node_attr: str = "symbol") -> str:
+    """Weisfeiler-Lehman hash (isomorphism invariant, deterministic across processes)."""
+    return weisfeiler_lehman_graph_hash(graph, node_attr=node_attr, iterations=iterations)
 
 
-def get_wl_hash(graph: Graph, iterations: int = 3) -> hash:
-    """Get weisfeiler_lehman_graph_hash"""
-    return weisfeiler_lehman_graph_hash(
-        graph, node_attr="symbol", iterations=iterations
-    )
+def get_graph_hash(graph: Graph) -> tuple:
+    """Fingerprint for the full-graph criterion: equal for all isomorphic (element-coloured)
+    graphs, so unequal fingerprints prove two graphs differ. Cached on the graph object."""
+    if "_fp" not in graph.graph:
+        graph.graph["_fp"] = (graph.number_of_nodes(), graph.number_of_edges(), get_wl_hash(graph))
+    return graph.graph["_fp"]
+
+
+_SUBGRAPH_CACHE = weakref.WeakKeyDictionary()
+
+
+def _centers(center_symbol) -> list:
+    return [center_symbol] if isinstance(center_symbol, str) else list(center_symbol)
+
+
+def _get_subgraphs(graph: Graph, center_symbol, depth: int) -> list:
+    """Cached centered subgraphs (see generate_centered_subgraphs)."""
+    key = f"{sorted(_centers(center_symbol))}|{depth}"
+    cache = _SUBGRAPH_CACHE.setdefault(graph, {})  # not stored on the graph: keeps pickles small
+    if key not in cache:
+        cache[key] = generate_centered_subgraphs(graph, center_symbol, depth)
+    return cache[key]
+
+
+def get_subgraph_fingerprint(graph: Graph, center_symbol, depth: int = 3) -> tuple:
+    """Fingerprint for the local-subgraph criterion: sorted WL hashes of all rooted subgraphs
+    around ``center_symbol`` atoms. Isomorphic subgraph multisets give equal fingerprints."""
+    key = f"{sorted(_centers(center_symbol))}|{depth}"
+    cache = graph.graph.setdefault("_sg_fp", {})
+    if key not in cache:
+        subgraphs = _get_subgraphs(graph, center_symbol, depth)
+        cache[key] = tuple(sorted(get_wl_hash(sg, depth, node_attr="label") for sg in subgraphs))
+    return cache[key]
+
+
+def _fingerprint(graph: Graph, unique_method, depth: int):
+    """Hash consistent with the equivalence criterion that is selected by ``unique_method``."""
+    if unique_method == "fullgraph":
+        return get_graph_hash(graph)
+    return get_subgraph_fingerprint(graph, unique_method, depth)
+
+
+def _equivalent(g1: Graph, g2: Graph, unique_method, depth: int) -> bool:
+    if unique_method == "fullgraph":
+        return compare_fullgraph_uniqueness(g1, g2)
+    return compare_subgraph_uniqueness(g1, g2, center_symbol=unique_method, depth=depth)
 
 
 def get_unique_graph_indexes(
     graph_list: list, unique_method: str = "fullgraph", depth: int = 3
 ) -> list:
-    """
-    Args:
-        graph_list (list): list[Graph]
+    """Indexes of the first member of every equivalence class in ``graph_list``.
 
-    Returns:
-        list: get list of unique graph indexes
+    The pre-filter hash and the exact comparison always use the *same* criterion
+    (``unique_method``); graphs are only compared inside a hash bucket.
     """
-    unique_graphs = []
-    seen_hashes = set()
+    buckets = {}
     unique_indexes = []
     for index, graph in enumerate(graph_list):
-        graph_hash = get_graph_hash(graph)
-        if graph_hash not in seen_hashes:
-            seen_hashes.add(graph_hash)
-            unique_graphs.append(graph)
+        bucket = buckets.setdefault(_fingerprint(graph, unique_method, depth), [])
+        if not any(_equivalent(graph, other, unique_method, depth) for other in bucket):
+            bucket.append(graph)
             unique_indexes.append(index)
-        else:
-            if unique_method == "fullgraph":
-                # Perform a full isomorphism check to confirm the uniqueness
-                if not any(
-                    compare_fullgraph_uniqueness(graph, unique_graph)
-                    for unique_graph in unique_graphs
-                ):
-                    unique_graphs.append(graph)
-                    unique_indexes.append(index)
-            else:
-                # Perform a full isomorphism check to confirm the uniqueness
-                if not any(
-                    compare_subgraph_uniqueness(
-                        graph, unique_graph, center_symbol=unique_method, depth=depth
-                    )
-                    for unique_graph in unique_graphs
-                ):
-                    unique_graphs.append(graph)
-                    unique_indexes.append(index)
     return unique_indexes
 
 
@@ -240,31 +248,26 @@ def get_unique_atoms(
 
 
 def is_unique_graph(
-    graph: Graph, graph_list: list, comp_type: str = "fullgraph"
+    graph: Graph, graph_list: list, comp_type: str = "fullgraph", depth: int = 3
 ) -> bool:
-    """Check if the given graph is not isomorphic to any graph in the list.
+    """Check that ``graph`` is not equivalent to any graph in ``graph_list``.
 
     Args:
-    graph (Graph): The graph to check.
-    graph_list (list of Graph): The list of graphs to compare against.
+        graph (Graph): The graph to check.
+        graph_list (list of Graph): The list of graphs to compare against.
+        comp_type (str or list[str]): ``"fullgraph"`` (isomorphism of the whole graph) or the
+            centre symbols / molecule names of the local-subgraph criterion.
+        depth (int): Subgraph radius (ignored for ``"fullgraph"``).
 
     Returns:
-    bool: True if the graph is unique, False otherwise.
+        bool: True if the graph is unique, False otherwise.
     """
-    graph_hash = get_graph_hash(graph)
-    for unique_graph in graph_list:
-        unique_graph_hashes = get_graph_hash(unique_graph)
-        if graph_hash != unique_graph_hashes:
-            continue
-        else:
-            if comp_type == "fullgraph":
-                if compare_fullgraph_uniqueness(graph, unique_graph):
-                    return False
-            else:
-                if compare_subgraph_uniqueness(
-                    graph, unique_graph, center_symbol=comp_type
-                ):
-                    return False
+    fingerprint = _fingerprint(graph, comp_type, depth)
+    for other in graph_list:
+        if _fingerprint(other, comp_type, depth) == fingerprint and _equivalent(
+            graph, other, comp_type, depth
+        ):
+            return False
     return True
 
 
@@ -434,11 +437,16 @@ def generate_centered_subgraphs(
     center_nodes = [
         node for node, data in graph.nodes(data=True) if data["symbol"] in center_symbol
     ]
-    subgraphs = [nx.ego_graph(graph, node, radius=depth) for node in center_nodes]
+    subgraphs = []
+    for node in center_nodes:
+        sub = nx.ego_graph(graph, node, radius=depth)
+        # rooted comparison: the centre must map onto a centre
+        for n, data in sub.nodes(data=True):
+            data["is_center"] = n == node
+            data["label"] = data["symbol"] + ("*" if n == node else "")
+        subgraphs.append(sub)
 
-    if len(subgraphs) == 0:
-        raise RuntimeError("Couldnt make subgraphs")
-
+    # A structure without any centre atom has an empty local-environment multiset.
     return subgraphs
 
 
@@ -447,8 +455,8 @@ def compare_subgraph_uniqueness(
 ) -> bool:
     """Compare uniqueness of two graphs by checking their subgraphs first."""
 
-    subgraphs1 = generate_centered_subgraphs(graph1, center_symbol, depth)
-    subgraphs2 = generate_centered_subgraphs(graph2, center_symbol, depth)
+    subgraphs1 = _get_subgraphs(graph1, center_symbol, depth)
+    subgraphs2 = _get_subgraphs(graph2, center_symbol, depth)
 
     # If different number of subgraphs, they are not identical
     if len(subgraphs1) != len(subgraphs2):
@@ -479,106 +487,7 @@ def compare_fullgraph_uniqueness(
 
 
 def _process_single_atoms(atoms, max_bond, max_bond_ratio):
-    """Top-level function for parallel processing (must be picklable)."""
+    """Atoms -> graph with the default neighbor list."""
     nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
     nl.update(atoms)
     return atoms_to_graph(atoms, nl, max_bond=max_bond, max_bond_ratio=max_bond_ratio)
-
-
-def list_atoms_to_graphs_parallel(
-    list_atoms: list,
-    max_bond: float = 0,
-    max_bond_ratio: float = 0,
-    num_workers: int = 1,
-) -> list:
-    """Parallel version of atoms-to-graph conversion."""
-    with ProcessPoolExecutor(max_workers=num_workers) as executor:
-        graph_list = list(
-            executor.map(
-                _process_single_atoms,
-                list_atoms,
-                repeat(max_bond),
-                repeat(max_bond_ratio),
-            )
-        )
-    return graph_list
-
-
-def get_unique_atoms_parallel(
-    movie: list,
-    max_bond: float = 0,
-    max_bond_ratio: float = 0,
-    unique_method: str = "fullgraph",
-    depth: int = 3,
-    num_workers: int = 1,
-) -> list:
-    """ """
-    graph_list = list_atoms_to_graphs_parallel(
-        movie, max_bond=max_bond, max_bond_ratio=max_bond_ratio, num_workers=num_workers
-    )
-    unique_indexes = get_unique_graph_indexes_parallel(
-        graph_list, unique_method=unique_method, depth=depth, num_workers=num_workers
-    )
-    return [movie[i] for i in unique_indexes]
-
-
-def get_unique_graph_indexes_parallel(
-    graph_list: list,
-    unique_method: str = "fullgraph",
-    depth: int = 3,
-    num_workers: int = 1,
-) -> list:
-    """Parallelized version using batched hash precomputation and parallel isomorphism checks."""
-    # Validate all graphs have string node keys before processing
-    for g in graph_list:
-        for node in g.nodes():
-            if not isinstance(node, str):
-                raise ValueError(
-                    f"Invalid node key {node} (type {type(node)}) found in graph"
-                )
-
-    # Precompute all graph hashes in parallel
-    with ProcessPoolExecutor(max_workers=num_workers) as executor:
-        graph_hashes = list(executor.map(get_graph_hash, graph_list))
-
-    unique_graphs = []  # Stores (graph, graph_hash) tuples
-    seen_hashes = set()
-    unique_indexes = []
-
-    for index, (graph, gh) in enumerate(zip(graph_list, graph_hashes)):
-        if gh not in seen_hashes:
-            # New unique graph found
-            seen_hashes.add(gh)
-            unique_graphs.append((graph, gh))
-            unique_indexes.append(index)
-        else:
-            # Find all candidates with matching hash
-            candidates = [ug for ug, ug_h in unique_graphs if ug_h == gh]
-            # Parallel isomorphism checks against all candidates
-            with ProcessPoolExecutor(max_workers=num_workers) as executor:
-                checks = list(
-                    executor.map(
-                        _check_isomorphism,
-                        candidates,
-                        repeat(graph),
-                        repeat(unique_method),
-                        repeat(depth),
-                    )
-                )
-                print(checks)
-
-            if not any(checks):
-                # No matches found - add to unique
-                unique_graphs.append((graph, gh))
-                unique_indexes.append(index)
-    return unique_indexes
-
-
-# Worker function for parallel isomorphism checks
-def _check_isomorphism(candidate_graph, current_graph, method, depth):
-    if method == "fullgraph":
-        return compare_fullgraph_uniqueness(current_graph, candidate_graph)
-    else:
-        return compare_subgraph_uniqueness(
-            current_graph, candidate_graph, center_symbol=method, depth=depth
-        )

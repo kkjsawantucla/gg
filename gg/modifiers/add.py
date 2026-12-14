@@ -1,4 +1,3 @@
-import random
 from typing import Union
 from itertools import combinations
 from ase.collections import g2
@@ -138,6 +137,7 @@ class Add(ParentModifier):
             self.surf_coord = surf_coord
         else:
             raise NoReasonableStructureFound("Please enter proper value for surf_coord")
+        self.ads_id = None
         if ads_id:
             if isinstance(ads_id, list) and all(isinstance(item, str) for item in ads_id):
                 self.ads_id = self._unique_symbols(ads_id)
@@ -186,8 +186,9 @@ class Add(ParentModifier):
 
         # Check multiple possibilities of adsorbate
         if isinstance(self.ads_id, list):
-            if all(isinstance(item, str) for item in self.ads_id):
-                ads_list, ad_dist_list = self.get_all_adsorbates(self.ads, self.ads_id)
+            if not all(isinstance(item, str) for item in self.ads_id):
+                raise RuntimeError("ads_id must be a list of chemical symbols")
+            ads_list, ad_dist_list = self.get_all_adsorbates(self.ads, self.ads_id)
         else:
             ads_list = [self.ads]
             ad_dist_list = [self.ads_dist]
@@ -232,7 +233,7 @@ class Add(ParentModifier):
             else:
                 return movie
         else:
-            return random.sample(movie, 1)[0]
+            return self._choice(movie)
 
 
 class AddBi(Add):
@@ -404,9 +405,10 @@ class AddBi(Add):
                     movie,
                     max_bond=self.ss.max_bond,
                     max_bond_ratio=self.ss.max_bond_ratio,
+                    unique_method=self.unique_method,
                     depth=self.unique_depth,
                 )
             else:
                 return movie
         else:
-            return random.sample(movie, 1)[0]
+            return self._choice(movie)

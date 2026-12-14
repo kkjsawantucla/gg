@@ -114,7 +114,7 @@ def test_rattle_modifier(slab_with_multiple_co):
     sites = FlexibleSites(constraints=True, contact_error=0.3, com=0.5)
 
     # Initialize Rattle modifier
-    swapper = Rattle(surface_sites=sites, seed=32, stdev=0.1)
+    swapper = Rattle(surface_sites=sites, seed=32, stdev=0.05)
 
     # Apply modifier
     structure = swapper.get_modified_atoms(slab_with_multiple_co)

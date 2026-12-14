@@ -1,0 +1,111 @@
+# Roadmap
+
+Phase 1 (this release, 0.2.0) made `gg` correct and reproducible: explicit relaxation outcomes, total-Ω Metropolis,
+seeded and restartable runs, consistent graph uniqueness, validated reservoirs and phase diagrams.
+The items below are **not implemented**. Every direction states a hypothesis, a baseline, metrics and the
+smallest experiment that can falsify it. All experiments use `seed`-controlled runs and the Phase 1 regression
+tests as a safety net; "cheap" means EMT/LJ/MLIP on CPU or a toy lattice model.
+
+Common evaluation protocol: ≥10 seeds per configuration, report median and interquartile range of
+(a) best Ω found vs. number of **calculator calls** (not steps), (b) number of distinct low-Ω minima within 0.1 eV of the best,
+(c) wall-clock and calls to first reach the best known Ω, (d) fraction of calculator calls wasted (failed, duplicate).
+
+## Phase 2 — Performance
+
+Starting points measured in Phase 1 (110-atom Pt slab + O): atoms→graph ≈ 15 ms; one WL fingerprint ≈ 1 ms; an exact
+isomorphism between *symmetric* slab graphs can take seconds (VF2), the old degree-sequence hash sent most
+candidates there. The graph archive is a Python list inside a pickle written at every step.
+
+### P2.1 Indexed graph fingerprints and geometry-aware uniqueness
+* **Hypothesis**: a dict from WL-fingerprint to graphs, plus a cheap geometric signature (sorted bond lengths / adsorption-site
+  descriptors) to split topologically identical but physically distinct structures (fcc vs. hcp, tilted vs. upright), removes
+  nearly all VF2 calls and reduces false "visited" rejections.
+* **Baseline**: Phase 1 linear scan with cached fingerprints.
+* **Metrics**: ms per uniqueness query vs. archive size (10²–10⁵); false-merge rate = pairs the graph calls equal whose relaxed Ω differ by > 20 meV
+  on a labelled set; VF2 calls per query.
+* **Minimum experiment**: relax 2 000 random O/H decorations of Cu(111) 4×4 with EMT, label equal-graph pairs by relaxed energy, compare scan vs. index and graph vs. graph+geometry.
+
+### P2.2 In-memory MLIP relaxation
+* **Hypothesis**: keeping the calculator, neighbor lists and atoms in memory (no POSCAR/CONTCAR round trip, no per-step directory) makes
+  MLIP-driven search calculator-bound rather than I/O-bound.
+* **Baseline**: current `Gcbh.optimize` (writes POSCAR/CONTCAR/final.traj/status per step).
+* **Metrics**: wall-clock per step, share of time outside the calculator, identical Ω trajectories (same seed) with and without disk output.
+* **Minimum experiment**: 200 steps with a small MLIP (or EMT with an artificial 20 ms delay) comparing `opt_files: full | minimal`.
+
+### P2.3 Lightweight persistent structure archive
+* **Hypothesis**: an append-only file (one record per minimum: Ω, composition, fingerprint, input hash, status, provenance) replaces the pickled
+  graph list, makes restarts O(1) and lets phase diagrams read minima without walking directories.
+* **Baseline**: `current_status.pkl` + `opt_folder` walk.
+* **Metrics**: checkpoint time and size vs. number of minima; restart time; lossless reproduction of `plot_phase_diagram_from_run` entries.
+* **Minimum experiment**: synthetic 10⁵ minima; compare checkpoint cost; verify identical phase-diagram entries from archive vs. folder walk.
+
+### P2.4 Profiling and optimization of candidate generation
+* **Hypothesis**: ≥50 % of non-calculator time sits in site detection, subgraph isomorphism in `Remove` and contact checks, and can be cut by caching
+  the neighbor list/graph of the current structure across modifiers.
+* **Baseline**: `cProfile` of 500 proposals per modifier on the ZnO/Cu example structure.
+* **Metrics**: proposals/s per modifier; accepted-proposal rate unchanged.
+* **Minimum experiment**: profile first, then cache `Sites.get_graph` per structure and re-measure.
+
+## Phase 3 — Modern MLIP workflows
+
+### P3.1 Foundation MLIPs through ASE
+* **Hypothesis**: off-the-shelf universal MLIPs (MACE-MP, Orb, ...) rank adsorbate/oxide configurations well enough that the *search*
+  (not the final energies) is unchanged versus DFT-quality ordering.
+* **Baseline**: EMT/analytic search where ground truth is cheap; a published DFT-derived ranking for a small system.
+* **Metrics**: rank correlation (Spearman) of Ω between MLIP and reference on the minima set; overlap of the top-10 minima; failed-relaxation rate.
+* **Minimum experiment**: relax the 100 lowest minima of one existing run with two MLIPs and compare ordering; no new search needed.
+
+### P3.2 Independent parallel walkers
+* **Hypothesis**: N independent seeded walkers sharing nothing but a read-only archive reach the best Ω in ~1/N of the wall-clock with no loss of quality, because
+  basin hopping is embarrassingly parallel across seeds.
+* **Baseline**: one walker, N× the steps.
+* **Metrics**: time-to-best, best Ω, duplicate-minimum rate across walkers.
+* **Minimum experiment**: 8 processes, EMT system, separate directories and seeds, merge archives post hoc.
+
+### P3.3 Multi-fidelity MLIP→DFT refinement
+* **Hypothesis**: re-relaxing only minima within δ of the MLIP best with DFT recovers the DFT ranking at a fraction of the DFT calls.
+* **Baseline**: DFT on all minima (or random subset of equal size).
+* **Metrics**: DFT calls needed to recover the DFT-best structure; regret in Ω.
+* **Minimum experiment**: replay with a cheap "DFT" (EMT) vs. a deliberately perturbed "MLIP" (EMT + smooth bias) to calibrate δ before any real DFT.
+
+### P3.4 Calculator provenance and model uncertainty
+* **Hypothesis**: recording the calculator identity/version in every `gg_status.json` and an ensemble spread per minimum identifies minima that
+  are artefacts of model error.
+* **Baseline**: no provenance, single model.
+* **Metrics**: correlation between ensemble spread and |Ω_MLIP − Ω_ref|; fraction of top minima flagged.
+* **Minimum experiment**: 3-model EMT-with-parameter-noise ensemble on a Cu(111) system with a known reference.
+
+## Phase 4 — Original research
+
+### P4.1 Adaptive modifier selection (multi-armed bandits)
+* **Hypothesis**: replacing the heuristic ×1.05 weight update by a bandit (Thompson sampling / EXP3) with reward = Ω improvement or novelty per calculator call
+  reduces calls to reach the best Ω.
+* **Baseline**: fixed uniform weights and the current `update_modifier_weights`.
+* **Metrics**: calls to best Ω, entropy of modifier use, regret vs. best fixed mixture.
+* **Minimum experiment**: Cu(111)+O/H EMT system with six modifiers, 20 seeds, three policies.
+
+### P4.2 Context-aware structural transformations
+* **Hypothesis**: conditioning the move (site type, local coordination, composition) on the current structure raises the acceptance of useful moves above
+  context-free random placement.
+* **Baseline**: context-free `Add`/`Remove`/`Replace`.
+* **Metrics**: fraction of proposals that relax to a new minimum below the current Ω; calls per new low-Ω minimum.
+* **Minimum experiment**: log (context, outcome) from Phase 1 runs, fit a simple classifier, use it to bias site choice in one modifier.
+
+### P4.3 Novelty-driven exploration
+* **Hypothesis**: biasing acceptance or restarts toward structures with novel descriptors (not only novel graphs) escapes funnels faster on rough landscapes.
+* **Baseline**: Metropolis on Ω with graph-novelty pre-filter.
+* **Metrics**: number of distinct basins found per call; time-to-best on a multi-funnel benchmark.
+* **Minimum experiment**: Lennard-Jones cluster / lattice-gas toy with known funnels, SOAP (or simpler radial histograms) as novelty measure; SOAP is deliberately not a dependency before this is shown to help.
+
+### P4.4 Shared structure discovery across chemical potentials
+* **Hypothesis**: minima found at one (μ₁, μ₂) are good starting points at neighbouring μ, so one archive evaluated at many μ replaces separate searches.
+* **Baseline**: independent GCBH run per μ grid point.
+* **Metrics**: calls to recover the phase diagram (set of stable phases and boundaries) within 20 meV; calls per grid point.
+* **Minimum experiment**: lattice-gas/EMT system with analytic phase boundaries (like `tests/test_phase_diagram.py`); compare recovered diagrams.
+
+### P4.5 Adaptive surface phase diagram construction
+* **Hypothesis**: refining the search where the lower envelope is uncertain (near boundaries, with competing candidates) reaches an accurate diagram with
+  fewer calculations than a uniform μ grid.
+* **Baseline**: uniform grid of searches.
+* **Metrics**: boundary position error vs. calculator calls; number of missing stable phases.
+* **Minimum experiment**: analytic-energy synthetic system (known boundaries) with a noisy "calculator"; active-learning loop over μ.

@@ -4,18 +4,22 @@
 gg is an open-source code for building graph-based grand canonical basin hopping calculator
 
 [![Documentation Status](https://readthedocs.org/projects/graph-gcbh/badge/?version=latest)](https://graph-gcbh.readthedocs.io/en/latest/?badge=latest)
-[![License: GPL v2](https://img.shields.io/badge/License-GPL_v2-blue.svg)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
+[![License: LGPL v2.1+](https://img.shields.io/badge/License-LGPL_v2.1+-blue.svg)](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html)
+[![CI](https://github.com/kkjsawantucla/gg/actions/workflows/ci.yml/badge.svg)](https://github.com/kkjsawantucla/gg/actions/workflows/ci.yml)
 
-**PLEASE NOTE:** The code is currently under active development and is still in beta versions 0.x.x
+**PLEASE NOTE:** The code is currently under active development and is still in beta versions 0.x.x.
+See [ROADMAP.md](ROADMAP.md) for planned work and the *Scientific notes* in the documentation
+for what GCBH does and does not guarantee (global optimization vs. equilibrium sampling).
 
 ## Requirements
-- [python](https://www.python.org/) 3.7  or later
-- [numPy](https://numpy.org/doc/stable/reference/)
-- [ase](https://wiki.fysik.dtu.dk/ase/)
+- [python](https://www.python.org/) 3.10 or later
+- [numpy](https://numpy.org/doc/stable/reference/), [scipy](https://scipy.org/), [pandas](https://pandas.pydata.org/), [matplotlib](https://matplotlib.org/)
+- [ase](https://wiki.fysik.dtu.dk/ase/) (>= 3.22)
 - [networkx](https://networkx.org/)
-- [pandas](https://pandas.pydata.org/)
-- [pyYAML](https://pyyaml.org/)
-- [scipy](https://scipy.org/)
+- [PyYAML](https://pyyaml.org/), [rich](https://rich.readthedocs.io/)
+
+The core package works fully offline. The optional natural-language code-generation helpers
+in `gg.ai_tools` need `pip install ".[ai]"` (OpenAI client and `OPENAI_API_KEY`).
 
 ## Installation
 Clone Directory
@@ -35,13 +39,14 @@ cd gg/
 uv pip install .
 ~~~
 
-Alternatively, you can add ./gg to your $PYTHONPATH. (not recommended)
+Development install with the test dependencies, and run the tests (about 10 s)
 ~~~bash
-export PYTHONPATH=$PYTHONPATH:"<path_to_gg>"
+pip install -e ".[test]"
+pytest
 ~~~
 
 ## Usage
 For usage check https://graph-gcbh.readthedocs.io/en/latest/index.html
 
 ## Cite
-K. J. Sawant, P. Sautet, 2025, DOI 10.26434/chemrxiv-2025-t71bx
+K. J. Sawant, P. Sautet, 2025, DOI 10.26434/chemrxiv-2025-t71bx (see also `CITATION.cff`)

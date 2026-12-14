@@ -1,6 +1,15 @@
-gg/__pycache__
-gg.egg-info/
-gg/modifiers/__pycache__
-gg/tests/__pycache__
-gg/ai_tools/__pycache__
-.vscode
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.vscode/
+# generated documentation
+docs/build/
+# run outputs
+opt_folder/
+current_status.pkl*
+local_minima.traj
+gcbh.traj
+gcbh.log
