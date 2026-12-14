@@ -125,11 +125,23 @@ search. Every calculation folder ``opt_folder/opt_N`` gets a ``gg_status.json`` 
 fmax, traceback); a converged one also gets ``CONTCAR`` and ``final.traj``, a failed one only
 ``CONTCAR_failed``. :mod:`gg.phase_diag` skips folders that are not ``converged``.
 
+Minima archive
+^^^^^^^^^^^^^^
+
+Every successfully relaxed minimum (accepted or not) and the proposal it came from is appended to
+``minima.jsonl`` (one small JSON record: step, total grand potential ``omega``, ``energy``, formula,
+graph fingerprints, modifier, accepted flag, calculator, seed, folder) and ``minima.traj`` (the
+structures). Failed or unconverged relaxations are never in it. The visited-structure filter
+(``check_graphs``) looks proposals up in this archive by fingerprint and only rebuilds the few graphs that
+share it, so the checkpoint no longer grows with the number of minima. A new (non-restart) run moves an
+existing archive to ``minima.jsonl.prev1`` instead of mixing with it. Phase diagrams can read it directly:
+``plot_phase_diagram_from_run(..., archive="minima")`` or :func:`gg.phase_diag.get_entries_from_archive`.
+
 Restarting
 ^^^^^^^^^^
 
 ``current_status.pkl`` is written atomically once per completed step and contains counters,
-graph archive, modifier weights, temperature, random-generator states and the current structure. With a
+archive counts, modifier weights, temperature, random-generator states and the current structure (the archive files are cut back to those counts). With a
 ``seed``, ``Gcbh(..., restart=True)`` reproduces an uninterrupted run exactly, also after a crash during a
 relaxation or between the trajectory write and the checkpoint (trajectory files are cut back to the
 checkpoint and the interrupted step is repeated). A calculation folder of an interrupted attempt is moved to

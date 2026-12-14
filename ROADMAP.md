@@ -16,7 +16,8 @@ Starting points measured in Phase 1 (110-atom Pt slab + O): atoms→graph ≈ 15
 isomorphism between *symmetric* slab graphs can take seconds (VF2), the old degree-sequence hash sent most
 candidates there. The graph archive is a Python list inside a pickle written at every step.
 
-### P2.1 Indexed graph fingerprints and geometry-aware uniqueness
+### P2.1 Indexed graph fingerprints and geometry-aware uniqueness — index done in 0.3.0, geometry-aware part open
+* **Status**: fingerprints are indexed (dict lookup, lazy graph rebuild). Measured: no speedup below ~10³ minima because per-query cost is computing the proposal's own WL hash; a cheaper first-level fingerprint and the geometric signature remain to be tried.
 * **Hypothesis**: a dict from WL-fingerprint to graphs, plus a cheap geometric signature (sorted bond lengths / adsorption-site
   descriptors) to split topologically identical but physically distinct structures (fcc vs. hcp, tilted vs. upright), removes
   nearly all VF2 calls and reduces false "visited" rejections.
@@ -32,7 +33,8 @@ candidates there. The graph archive is a Python list inside a pickle written at 
 * **Metrics**: wall-clock per step, share of time outside the calculator, identical Ω trajectories (same seed) with and without disk output.
 * **Minimum experiment**: 200 steps with a small MLIP (or EMT with an artificial 20 ms delay) comparing `opt_files: full | minimal`.
 
-### P2.3 Lightweight persistent structure archive
+### P2.3 Lightweight persistent structure archive — **done in 0.3.0**
+* **Result** (Pt(111) 4×4 + O/H/C decorations, ~1.2k unique minima): pickled-graph checkpoint 21 MB / 1.8 s per step and 635 ms to load, now constant-size and 13 ms (records only, graphs built lazily). Phase-diagram entries from the archive equal the folder walk (tested). Lookup latency is unchanged at this size (~3–8 ms, dominated by the WL fingerprint of the *proposal*, not by the scan).
 * **Hypothesis**: an append-only file (one record per minimum: Ω, composition, fingerprint, input hash, status, provenance) replaces the pickled
   graph list, makes restarts O(1) and lets phase diagrams read minima without walking directories.
 * **Baseline**: `current_status.pkl` + `opt_folder` walk.
