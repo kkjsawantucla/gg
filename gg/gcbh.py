@@ -236,6 +236,7 @@ class Gcbh(Dynamics):
         self.c["seed"] = seed_seq.entropy
         self.rng = np.random.default_rng(seed_seq)
         self._mod_rng_states = {}
+        self._legacy_checkpoint = False
         self.logtxt(f'Random seed: {self.c["seed"]}')
 
         self.structure_modifiers = {}  # Setup empty class to add structure modifiers
@@ -257,10 +258,15 @@ class Gcbh(Dynamics):
             else:
                 self.logtxt("Cannot restart since current_status.pkl file is missing !")
 
-        n_traj = self.c["n_traj"] if loaded else None
-        n_lm = self.c["n_lm"] if loaded else None
+        legacy = loaded and self._legacy_checkpoint
+        n_traj = self.c["n_traj"] if loaded and not legacy else None  # None: never truncate
+        n_lm = self.c["n_lm"] if loaded and not legacy else None
         self.lm_trajectory = self._open_traj("local_minima.traj", atoms, n_lm)
         self.traj = self._open_traj(trajectory, atoms, n_traj)
+        if legacy:  # old checkpoints carry no image counters: adopt what is on disk
+            for key, path in (("n_traj", trajectory), ("n_lm", "local_minima.traj")):
+                with Trajectory(path) as t:
+                    self.c[key] = len(t)
 
         if loaded:
             self.logtxt(f'Starting a clean restart from {self.c["nsteps"]+1}')
@@ -360,8 +366,7 @@ class Gcbh(Dynamics):
             if self.c["area"]:  # old versions stored area-normalized values
                 area = get_area(self.atoms)
                 state["fe"], state["fe_min"] = state["fe"] * area, state["fe_min"] * area
-            state.setdefault("n_traj", None)
-            state.setdefault("n_lm", None)
+            self._legacy_checkpoint = True
             self.logtxt("Loaded a legacy checkpoint; random stream cannot be restored")
         state = {k: v for k, v in state.items() if v is not None or k in ("energy", "fe", "fe_min")}
         if state.get("seed") is None:

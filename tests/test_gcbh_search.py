@@ -1,16 +1,17 @@
 """Search-level regression tests on a tiny EMT Cu(111)+O system (a few seconds in total)."""
 import json
 import os
+import pickle
 import numpy as np
 import pytest
-from ase import Atoms
 from ase.build import fcc111
 from ase.calculators.calculator import Calculator, all_changes
 from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 from ase.io import read
 from ase.optimize import BFGS
-from gg.gcbh import Gcbh, GcbhFlexOpt, OptResult, metropolis_probability
+from gg.gcbh import Gcbh, GcbhFlexOpt, STATE_KEYS, metropolis_probability
+from gg.utils import get_area
 from gg.modifiers import Add, Remove, Rattle
 from gg.predefined_sites import FlexibleSites
 
@@ -264,3 +265,17 @@ def test_external_optimizer_success_and_reuse(workdir):
     assert res.ok and res.energy == pytest.approx(EMT().get_potential_energy(res.atoms))
     again = bh.optimize(s)  # same input in the same step folder: completed work is not redone
     assert again.message == "reused" and again.energy == res.energy
+
+
+def test_legacy_checkpoint_is_loaded_without_touching_trajectories(workdir):
+    """Pre-0.2 checkpoints: flat dict, area-normalised fe, no image counters."""
+    bh = make(CONFIG + "area: true\n")
+    bh.run(steps=2)
+    total, n_traj = bh.c["fe"], len(read("gcbh.traj", ":"))
+    legacy = {k: bh.c[k] for k in STATE_KEYS if k not in ("seed", "n_traj", "n_lm", "failures", "n_failed")}
+    area = get_area(bh.atoms)
+    legacy["fe"], legacy["fe_min"] = bh.c["fe"] / area, bh.c["fe_min"] / area
+    pickle.dump(legacy, open("current_status.pkl", "wb"))
+    again = make(CONFIG + "area: true\n", restart=True)
+    assert again.c["fe"] == pytest.approx(total) and again.c["nsteps"] == bh.c["nsteps"]
+    assert len(read("gcbh.traj", ":")) == n_traj and again.c["n_traj"] == n_traj  # nothing was cut

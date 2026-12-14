@@ -5,8 +5,6 @@ import argparse
 import pandas as pd
 from rich.progress import Progress, BarColumn, TextColumn, TimeElapsedColumn
 
-from gg.phase_diag import plot_phase_diagram_from_run
-
 from gg.phase_diag import (
     read_chemical_potential,
     read_substrate_elements,

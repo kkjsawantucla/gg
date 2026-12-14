@@ -58,7 +58,7 @@ def test_modifiers_never_mutate_their_input(slab):
 
 def test_translate_pick_random_moves_exactly_one_atom(slab):
     sites = FlexibleSites(constraints=True)
-    out = Translate(sites, max_translate=(0.2, 0.2, 0.2), pick_random=True).get_modified_atoms(slab)
+    out = Translate(sites, max_translate=(0.2, 0.2, 0.2), pick_random=True, seed=1).get_modified_atoms(slab)
     moved = np.where(np.linalg.norm(out.positions - slab.positions, axis=1) > 1e-12)[0]
     assert len(moved) == 1
     assert slab[moved[0]].index in sites.get_sites(slab)
@@ -68,7 +68,7 @@ def test_translate_pick_random_moves_exactly_one_atom(slab):
 def test_rattle_and_translate_respect_constraints(slab):
     sites = FlexibleSites(index=list(range(len(slab))))  # deliberately includes fixed atoms
     fixed = slab.constraints[0].index
-    for mod in (Rattle(sites, stdev=0.02), Translate(sites, max_translate=(0.1,) * 3)):
+    for mod in (Rattle(sites, stdev=0.02, seed=1), Translate(sites, max_translate=(0.1,) * 3, seed=1)):
         out = mod.get_modified_atoms(slab)
         assert np.allclose(out.positions[fixed], slab.positions[fixed]), type(mod).__name__
 
@@ -105,7 +105,9 @@ def test_replace_keeps_tag_of_replaced_atoms():
     s[[a.index for a in s if a.tag == 0][-1]].symbol = "Zn"
     tagged = [27 - 1]
     s.set_tags([-1 if i in tagged else 0 for i in range(len(s))])
-    out = Replace(FlexibleSites(tag=-1), to_del="Zn", with_replace="Cu").get_modified_atoms(s)
+    rep = Replace(FlexibleSites(tag=-1), to_del="Zn", with_replace="Cu")
+    rep.set_rng(np.random.default_rng(0))
+    out = rep.get_modified_atoms(s)
     assert out.get_tags().tolist().count(-1) == 1
     assert out[[i for i, t in enumerate(out.get_tags()) if t == -1][0]].symbol == "Cu"
 
