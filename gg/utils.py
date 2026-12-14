@@ -11,7 +11,6 @@ from ase.build import molecule
 from ase.collections import g2
 from gg.utils_graph import node_symbol, relative_position, atoms_to_graph
 from gg.data import adsorbates
-from pandas import read_fwf
 
 
 __author__ = "Kaustubh Sawant"
@@ -338,30 +337,67 @@ def get_area(atoms: Atoms, plane: str = "xy") -> float:
     return float(np.linalg.norm(np.cross(vec1, vec2)))
 
 
-def extract_lowest_energy_from_oszicar(file_path):
-    """Extract the lowest energy value from an OSZICAR file."""
-    lowest_energy = float("inf")
+def extract_final_energy_from_oszicar(file_path):
+    """Energy ``E0`` of the LAST ionic step of an OSZICAR file (None if there is none).
 
-    with open(file_path, "r") as file:
+    The final step is the one that belongs to the CONTCAR written at the end of the run; the
+    lowest step may belong to a geometry that is no longer on disk.
+    """
+    energy = None
+    with open(file_path, "r", encoding="utf-8") as file:
         for line in file:
             if "E0=" in line:
-                parts = line.split("E0=")
                 try:
-                    energy = float(parts[1].split()[0])
-                    lowest_energy = min(lowest_energy, energy)
+                    value = float(line.split("E0=")[1].split()[0])
                 except (IndexError, ValueError):
-                    print(
-                        f"Skipping invalid energy format in {file_path}: {line.strip()}"
-                    )
+                    continue
+                if np.isfinite(value):
+                    energy = value
+    return energy
 
-    return lowest_energy if lowest_energy != float("inf") else None
+
+def parse_ase_log(file_path):
+    """Last ``(energy, fmax)`` pair of an ASE optimizer log (``name: step time energy fmax``).
+
+    Returns ``(None, None)`` if no valid line is found. Non-finite values are skipped.
+    """
+    energy = fmax = None
+    with open(file_path, "r", encoding="utf-8") as file:
+        for line in file:
+            tokens = line.split()
+            if len(tokens) < 4 or line.lstrip().startswith(("Step", "#")):
+                continue
+            try:
+                e_val, f_val = float(tokens[-2].rstrip("*")), float(tokens[-1])
+            except ValueError:
+                continue
+            if np.isfinite(e_val) and np.isfinite(f_val):
+                energy, fmax = e_val, f_val
+    return energy, fmax
 
 
-def extract_lowest_energy_from_outlog(file_path):
-    """Extract the lowest energy value from an OSZICAR file."""
+def extract_final_energy_from_outlog(file_path):
+    """Energy of the last step of an ASE optimizer log (None if there is none)."""
+    return parse_ase_log(file_path)[0]
 
-    df = read_fwf(file_path)
-    return float(df["Energy"].iloc[-1])
+
+# Historical names. They always returned what the code needed (the final energy for logs);
+# the OSZICAR variant keeps its "lowest E0" semantics for users who rely on it.
+extract_lowest_energy_from_outlog = extract_final_energy_from_outlog
+
+
+def extract_lowest_energy_from_oszicar(file_path):
+    """Lowest ``E0`` of an OSZICAR file. Prefer ``extract_final_energy_from_oszicar``, which
+    corresponds to the final geometry."""
+    lowest_energy = float("inf")
+    with open(file_path, "r", encoding="utf-8") as file:
+        for line in file:
+            if "E0=" in line:
+                try:
+                    lowest_energy = min(lowest_energy, float(line.split("E0=")[1].split()[0]))
+                except (IndexError, ValueError):
+                    continue
+    return lowest_energy if np.isfinite(lowest_energy) else None
 
 
 def sort_atoms(atoms):
