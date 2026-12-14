@@ -37,9 +37,17 @@ from gg.utils import NoReasonableStructureFound, check_contact
 
 
 def split_substrate(atoms: Atoms, substrate_elements) -> tuple:
-    """``(substrate indices, adsorbate indices)``: substrate = atoms of ``substrate_elements``."""
-    sub = set(substrate_elements)
-    s = [i for i, sym in enumerate(atoms.get_chemical_symbols()) if sym in sub]
+    """``(substrate indices, adsorbate indices)``.
+
+    ``substrate_elements`` is a list of element symbols (historical: substrate = atoms of these
+    elements) or any selection of :mod:`gg.selection` (dict, ``Selection``, ``Sites``, callable),
+    which allows the same element in the substrate and in the mobile species (e.g. tags)."""
+    if isinstance(substrate_elements, (list, tuple, set)) and all(isinstance(e, str) for e in substrate_elements):
+        sub = set(substrate_elements)
+        s = [i for i, sym in enumerate(atoms.get_chemical_symbols()) if sym in sub]
+    else:
+        from gg.selection import select  # pylint: disable=import-outside-toplevel
+        s = select(atoms, substrate_elements)
     a = [i for i in range(len(atoms)) if i not in set(s)]
     return s, a
 
@@ -156,7 +164,10 @@ class CutSplice(ParentModifier):
         partners: path to an elite file written by :class:`gg.population.EliteSet` (re-read when it changes)
             or a callable returning ``[(atoms, omega), ...]``.
         substrate_elements (list): elements of the (never exchanged) substrate; must not occur among the
-            adsorbate elements.
+            adsorbate elements unless ``substrate`` is given.
+        substrate (selection, optional): selection (see :mod:`gg.selection`) defining the substrate
+            atoms instead of ``substrate_elements``, e.g. ``{"tag": {"min": 1}}``; needed when the same
+            element occurs in the substrate and in the adsorbates.
         chemical_potential (dict, optional): reservoirs; offspring whose composition is not representable
             (``get_ref_coeff``) are rejected here, not by the walker.
         weight, seed: as :class:`~gg.modifiers.modifiers.ParentModifier`.
@@ -170,8 +181,10 @@ class CutSplice(ParentModifier):
 
     def __init__(self, partners: Union[str, Callable], substrate_elements, chemical_potential: Optional[dict] = None,
                  weight: float = 1.0, seed: Optional[int] = None, bond_ratio: float = 1.2, width=(0.25, 0.75),
-                 contact_error: float = 0.3, align_tol: float = 0.6, max_tries: int = 20, min_distance: float = 0.3):
+                 contact_error: float = 0.3, align_tol: float = 0.6, max_tries: int = 20, min_distance: float = 0.3,
+                 substrate=None):
         super().__init__(weight, seed)
+        self.substrate = substrate
         self.partners, self.substrate_elements, self.mu = partners, list(substrate_elements), chemical_potential
         self.kw = dict(bond_ratio=bond_ratio, width=width, contact_error=contact_error, align_tol=align_tol)
         self.max_tries, self.min_distance = max_tries, min_distance
@@ -204,7 +217,8 @@ class CutSplice(ParentModifier):
         for _ in range(self.max_tries):
             partner = partners[int(self.rng.integers(len(partners)))][0]
             try:
-                child, info = cut_splice(atoms, partner, self.substrate_elements, self.rng, **self.kw)
+                child, info = cut_splice(atoms, partner, self.substrate if self.substrate is not None
+                                         else self.substrate_elements, self.rng, **self.kw)
             except NoReasonableStructureFound:
                 continue
             if info["n_from_b"] == 0 and info["n_dropped_a"] == 0:  # identical to A

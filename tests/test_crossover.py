@@ -136,3 +136,14 @@ def test_crossover_inside_a_population(tmp_path):
     pool.run(500)
     mods = [e["modifier"] for e in pool.events()]
     assert "crossover" in mods
+
+
+def test_split_substrate_accepts_a_selection_when_elements_are_shared():
+    """A Cu adatom (tag 0) is mobile although the substrate is Cu as well."""
+    from ase.build import add_adsorbate, fcc111  # pylint: disable=import-outside-toplevel
+    from gg.crossover import split_substrate  # pylint: disable=import-outside-toplevel
+    s = fcc111("Cu", (2, 2, 2), vacuum=6.0)
+    add_adsorbate(s, "Cu", 2.0, "fcc")
+    add_adsorbate(s, "O", 1.2, "hcp")
+    assert split_substrate(s, ["Cu"]) == (list(range(9)), [9])
+    assert split_substrate(s, {"tag": {"min": 1}}) == (list(range(8)), [8, 9])

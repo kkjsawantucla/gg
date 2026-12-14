@@ -124,3 +124,48 @@ Dissociation moves the fragment containing B (``fragment: true``) to an adsorpti
 fragment) at bonding distance from A and verifies the new connection. Both conserve composition and
 never assume which products are favourable. Concerted transformations (several bonds changing at
 once) are ordinary rules with several actions, e.g. ``[{move: ...}, {bond: ...}]`` on one pattern.
+
+Alloys, segregation and subsurface species
+------------------------------------------
+
+==========================  ===========================================================  ======================
+Preset                      Parameters                                                   Composition
+==========================  ===========================================================  ======================
+``exchange``                ``element_a``, ``element_b``, ``region_a``, ``region_b``,     conserved
+                            ``bonded``, ``max_distance``, ``min_distance``, ``pairs``,
+                            ``both_directions``
+``segregation``             ``element``, ``host``, ``within`` (substrate),               conserved
+                            ``depth: [1, 2]`` (surface-subsurface) or
+                            ``[1, {min: 3}]`` (surface-bulk), ``bonded``
+``chemical_ordering``       ``elements``, ``select``, ``bonded`` (true), ``max_distance``  conserved
+``dopant_redistribution``   ``dopant``, ``host``, ``select``, ``min_distance``,           conserved
+                            ``max_distance``
+``composition_change``      ``elements``, ``select``                                     grand canonical
+``surface_to_subsurface``   ``element``, ``select``, ``kind``, ``host``,                  conserved
+                            ``max_distance``, ``within``
+``subsurface_to_surface``   ``element``, ``select``, ``max_distance``, ``surface``        conserved
+``interstitial_migration``  see Defects (interstitial diffusion, any depth)              conserved
+==========================  ===========================================================  ======================
+
+Mobile species and mobile regions are configured independently: ``region_a`` / ``region_b`` /
+``select`` restrict *where* atoms may move (layers, exposure depth, coordinates, distance to a
+dopant ...), the element arguments restrict *which* atoms. Regions are recomputed on every
+structure, so segregation keeps working while the surface reconstructs. Exchanges swap positions,
+so tags, ids and per-atom data travel with the atoms; use geometric regions (``depth``, ``layer``,
+coordinates) rather than tags to define layers in alloys.
+
+.. code-block:: yaml
+
+    selections:
+      substrate: {element: [Cu, Zn]}
+      mobile: {not: {constrained: true}}
+    modifiers:
+      Zn_seg:      {preset: segregation, element: Zn, host: Cu, depth: [1, 2]}
+      Zn_bulk:     {preset: segregation, element: Zn, host: Cu, depth: [1, {min: 3}], select: mobile}
+      order:       {preset: chemical_ordering, elements: [Cu, Zn], select: mobile}
+      Zn_dope:     {preset: composition_change, elements: [Cu, Zn], select: {surface: substrate}}
+      O_down:      {preset: surface_to_subsurface, element: O, select: adsorbate, host: substrate}
+      O_up:        {preset: subsurface_to_surface, element: O, select: adsorbate}
+
+The population crossover (``gg.crossover.CutSplice``) also accepts ``substrate: <selection>`` so that
+a substrate sharing elements with the adsorbates can be recombined.

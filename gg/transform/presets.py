@@ -191,3 +191,84 @@ def transfer(element, donor, acceptor, select=None, max_distance=3.5, direction=
 def proton_transfer(donor="O", acceptor="O", select=None, max_distance=3.2, extra=None):
     """H transfer between a donor (e.g. a hydroxyl O) and an acceptor within ``max_distance``."""
     return transfer("H", donor, acceptor, select=select, max_distance=max_distance, extra=extra)
+
+
+# ----------------------------------------------------------------------------- alloys, subsurface (PR 5)
+def _region(select, region):
+    if region is None:
+        return select
+    return {"and": [select, region]} if select is not None else region
+
+
+@register_preset("exchange")
+def exchange(element_a, element_b, region_a=None, region_b=None, select=None, bonded=False,
+             max_distance=None, min_distance=None, pairs=1, both_directions=True, extra=None):
+    """Exchange an ``element_a`` atom in ``region_a`` with an ``element_b`` atom in ``region_b``
+    (surface-subsurface and surface-bulk segregation, local (``bonded``/``max_distance``) or nonlocal
+    swaps). ``pairs > 1`` repeats the exchange (multi-atom exchange). With ``both_directions`` the
+    reverse exchange (``element_a`` in ``region_b``) is a second rule. Composition conserved."""
+
+    def one(ra, rb, tag):
+        pattern = {"atoms": {"A": _atom(element_a, _region(select, ra)), "B": _atom(element_b, _region(select, rb))}}
+        if bonded:
+            pattern["bonds"] = [["A", "B"]]
+        if max_distance is not None or min_distance is not None:
+            pattern["distances"] = [["A", "B", min_distance, max_distance]]
+        return _rule(f"exchange {element_a}<->{element_b}{tag}", pattern, [{"swap": ["A", "B"]}], extra,
+                     composition={"conserve": True}, **({"repeat": pairs} if pairs != 1 else {}))
+
+    rules = [one(region_a, region_b, "")]
+    if both_directions and (region_a is not None or region_b is not None) and region_a != region_b:
+        rules.append(one(region_b, region_a, " (reverse)"))
+    return rules
+
+
+@register_preset("segregation")
+def segregation(element, host, within="substrate", depth=(1, 2), select=None, bonded=False, extra=None):
+    """Move ``element`` between exposure depths of ``within`` by exchanging it with a ``host`` atom:
+    ``depth: [1, 2]`` = surface <-> subsurface, ``[1, {min: 3}]`` = surface <-> bulk. Both directions."""
+    ra = {"depth": {"value": depth[0], "within": within}}
+    rb = {"depth": {"value": depth[1], "within": within}}
+    return exchange(element, host, ra, rb, select=select, bonded=bonded, extra=extra)
+
+
+@register_preset("chemical_ordering")
+def chemical_ordering(elements, select=None, bonded=True, max_distance=None, extra=None):
+    """Swaps between every pair of different ``elements`` inside ``select`` (ordering / disordering
+    moves of an alloy or a bimetallic particle). Composition conserved."""
+    rules = []
+    for i, a in enumerate(elements):
+        for b in elements[i + 1:]:
+            rules += exchange(a, b, select=select, bonded=bonded, max_distance=max_distance,
+                              both_directions=False, extra=extra)
+    return rules
+
+
+@register_preset("dopant_redistribution")
+def dopant_redistribution(dopant, host, select=None, min_distance=None, max_distance=None, extra=None):
+    """Nonlocal dopant hop: exchange a ``dopant`` with a ``host`` atom at a distance window."""
+    return exchange(dopant, host, select=select, bonded=False, max_distance=max_distance,
+                    min_distance=min_distance, both_directions=False, extra=extra)
+
+
+@register_preset("composition_change")
+def composition_change(elements, select=None, extra=None):
+    """Grand-canonical alloy moves: transmute one atom of each element of ``elements`` into each
+    other one (one rule per ordered pair)."""
+    return [substitution(a, b, select=select, extra=extra) for a in elements for b in elements if a != b]
+
+
+@register_preset("surface_to_subsurface")
+def surface_to_subsurface(element, select=None, kind="any", host=None, max_distance=4.0,
+                          within=None, extra=None):
+    """Move an exposed ``element`` atom (adsorbate) into a nearby void under the surface."""
+    return interstitial_migration(element, select=select, kind=kind, max_distance=max_distance, host=host,
+                                  within=within, exposed=False, extra=extra)
+
+
+@register_preset("subsurface_to_surface")
+def subsurface_to_surface(element, select=None, max_distance=4.0, surface=None, extra=None):
+    """Move an ``element`` atom (e.g. subsurface O) to a nearby adsorption site on the surface."""
+    to = _site("adsorption", near={"atom": "X", "max": max_distance}, surface=surface)
+    return _rule(f"{element} to surface", {"atoms": {"X": _atom(element, select)}},
+                 [{"move": {"atom": "X", "to": to}}], extra, composition={"conserve": True})
