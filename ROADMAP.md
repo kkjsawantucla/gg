@@ -26,7 +26,10 @@ candidates there. The graph archive is a Python list inside a pickle written at 
   on a labelled set; VF2 calls per query.
 * **Minimum experiment**: relax 2 000 random O/H decorations of Cu(111) 4×4 with EMT, label equal-graph pairs by relaxed energy, compare scan vs. index and graph vs. graph+geometry.
 
-### P2.2 In-memory MLIP relaxation
+### P2.2 In-memory MLIP relaxation — hypothesis tested and **not supported**; real bottleneck fixed in 0.4.1
+* **Result**: on a local disk a step spends ~1 % in file writes (POSCAR/CONTCAR/final.traj/status: 0.08 s per 10 steps on 108 atoms), 0.1 % in the checkpoint and ~0 in fsync; the calculator object is already created once and reused. A "no files" mode would buy < 2 %, so none was added. (It could matter on a slow network filesystem; measure there before building it.)
+* **What actually dominated**: the exact isomorphism check of the visited-structure filter. VF2 needs > 1 s to refute two 112-atom slab graphs that share a WL fingerprint (regular lattices), 54 % of a 108-atom step. Replaced by VF2++ (exact, 3 ms; true duplicates 16 vs 4 ms). 75-atom seeded run: 8.2 s → 4.9 s, `is_new` 3.1 s → 0.17 s, identical energies; 108 atoms: 1.65 s → 0.80 s per step. Relaxation is now 40–45 % of a step, i.e. the search is calculator-bound as intended.
+* **Original hypothesis, for the record**: keeping calculator/atoms in memory makes MLIP search calculator-bound rather than I/O-bound — it already was I/O-light; it was graph-check-bound.
 * **Hypothesis**: keeping the calculator, neighbor lists and atoms in memory (no POSCAR/CONTCAR round trip, no per-step directory) makes
   MLIP-driven search calculator-bound rather than I/O-bound.
 * **Baseline**: current `Gcbh.optimize` (writes POSCAR/CONTCAR/final.traj/status per step).

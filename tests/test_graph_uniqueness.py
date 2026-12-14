@@ -68,3 +68,48 @@ def test_subgraph_criterion_is_rooted_and_handles_missing_centres(slab):
     # no O in either: equivalent (empty multisets), and no exception
     assert not is_unique_graph(g_clean, [graph(slab)], comp_type=["O"])
     assert is_unique_graph(g_o, [g_clean], comp_type=["O"])
+
+
+# ---------------------------------------------------------------- VF2++ must equal VF2
+def test_vf2pp_agrees_with_vf2_on_lattice_graphs_and_random_graphs():
+    import networkx as nx
+    from networkx.algorithms.isomorphism import GraphMatcher
+    from gg.utils_graph import compare_fullgraph_uniqueness
+    same = lambda a, b: a["symbol"] == b["symbol"]
+    rng = np.random.default_rng(0)
+    # (1) surface graphs: translated duplicates, permuted atoms, different decorations
+    base = fcc111("Cu", (4, 4, 2), vacuum=5.0)
+    top = base.positions[[a.index for a in base if a.tag == 1]][:, :2]
+
+    def deco(sites):
+        a = base.copy()
+        for i in sites:
+            add_adsorbate(a, "O", 1.3, position=tuple(top[i]))
+        return a
+
+    pairs = []
+    for _ in range(12):
+        sites = rng.choice(len(top), 3, replace=False)
+        a = deco(sites)
+        moved = a.copy()
+        moved.translate(a.cell[0] / 4 + 2 * a.cell[1] / 4)
+        moved.wrap()
+        pairs += [(a, moved), (a, a[rng.permutation(len(a))]), (a, deco(rng.choice(len(top), 3, replace=False)))]
+    verdicts = []
+    for x, y in pairs:
+        gx, gy = graph(x), graph(y)
+        expected = GraphMatcher(gx, gy, node_match=same).is_isomorphic()
+        assert compare_fullgraph_uniqueness(gx, gy) == expected
+        verdicts.append(expected)
+    assert any(verdicts) and not all(verdicts)
+    # (2) random coloured graphs (relabelled copies and edge-perturbed copies)
+    for k in range(40):
+        g = nx.gnp_random_graph(14, 0.25, seed=k)
+        for n in g:
+            g.nodes[n]["symbol"] = "AB"[int(rng.integers(2))]
+        h = nx.relabel_nodes(g, dict(zip(g, rng.permutation(len(g)))))
+        if k % 2:
+            u, v = list(h.edges())[0]
+            h.remove_edge(u, v)
+            h.add_edge(*rng.choice(list(h), 2, replace=False))
+        assert compare_fullgraph_uniqueness(g, h) == GraphMatcher(g, h, node_match=same).is_isomorphic()
