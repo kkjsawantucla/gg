@@ -74,6 +74,34 @@ def generate_surf_sites(
     return total_valid
 
 
+def _add_mono_candidate(
+    atoms: Atoms, ads: Atoms, graph: nx.Graph, cycle: list, ad_dist, method: str, tag: bool
+):
+    """Substrate + adsorbate on the site ``cycle``, before the contact check; ``None`` if the
+    site cannot hold the adsorbate at ``ad_dist``."""
+    normal, ref_pos = get_normals(cycle, atoms, graph, method=method)
+    offset = ref_pos
+    unit_normal = normal / norm(normal)
+
+    # If the adsorbae distance is a chemical symbol
+    # It will try to find the best position according to covalent radii
+    # Not very accurate
+    if isinstance(ad_dist, str):
+        offset = get_offset(offset, ad_dist, cycle, unit_normal, atoms, ads)
+
+    elif isinstance(ad_dist, float) or isinstance(ad_dist, int):
+        if ad_dist < np.average([covalent_radii[atoms[i].number] for i in cycle]):
+            print("Issue in distance of adsorbate and substrate")
+            return None
+        offset = get_average_cycle_position(cycle, atoms)
+        if norm(offset - atoms[cycle[0]].position) < 0.01 and len(cycle) != 1:
+            return None
+        offset += ad_dist * unit_normal
+    ads_copy = ads.copy()
+    ads_copy.rotate([0, 0, 1], normal, center=[0, 0, 0])
+    return add_ads(atoms, ads_copy, offset=offset, tag=tag)
+
+
 def generate_add_mono(
     atoms: Atoms,
     ads: Atoms,
@@ -105,35 +133,125 @@ def generate_add_mono(
     # This for loops find the best position to add and generate atoms
 
     for cycle in valid:
-        normal, ref_pos = get_normals(cycle, atoms, graph, method=method)
-        offset = ref_pos
-        unit_normal = normal / norm(normal)
-
-        # If the adsorbae distance is a chemical symbol
-        # It will try to find the best position according to covalent radii
-        # Not very accurate
-        if isinstance(ad_dist, str):
-            offset = get_offset(offset, ad_dist, cycle, unit_normal, atoms, ads)
-
-        elif isinstance(ad_dist, float) or isinstance(ad_dist, int):
-            if ad_dist < np.average([covalent_radii[atoms[i].number] for i in cycle]):
-                print("Issue in distance of adsorbate and substrate")
-                continue
-            else:
-                offset = get_average_cycle_position(cycle, atoms)
-                if norm(offset - atoms[cycle[0]].position) < 0.01 and len(cycle) != 1:
-                    continue
-                offset += ad_dist * unit_normal
-        ads_copy = ads.copy()
-        ads_copy.rotate([0, 0, 1], normal, center=[0, 0, 0])
-        atoms_copy = add_ads(atoms, ads_copy, offset=offset, tag=tag)
-
+        atoms_copy = _add_mono_candidate(atoms, ads, graph, cycle, ad_dist, method, tag)
         # Make a final check if atoms are too close to each other
-        if contact.touches(atoms_copy):
-            continue
-        else:
+        if atoms_copy is not None and not contact.touches(atoms_copy):
             movie.append(atoms_copy)
     return movie
+
+
+def draw_one(pool: list, build, rng):
+    """Uniformly draw one valid candidate without building the others.
+
+    ``pool`` holds the raw candidates (e.g. sites), ``build(item)`` returns the finished
+    candidate or ``None`` if it is invalid. Raw candidates are drawn without replacement and
+    invalid ones are discarded, so the result is uniform over the *valid* candidates, i.e. the
+    same distribution as building all of them and choosing one (but a different random stream).
+    Returns ``None`` if no candidate is valid.
+    """
+    pool = list(pool)
+    while pool:
+        k = int(rng.integers(len(pool)))
+        pool[k], pool[-1] = pool[-1], pool[k]
+        candidate = build(pool.pop())
+        if candidate is not None:
+            return candidate
+    return None
+
+
+def draw_add_mono(
+    atoms: Atoms,
+    variants: list,
+    graph: nx.Graph,
+    index: list,
+    surf_coord: Union[list, int],
+    rng,
+    contact_error: float = 0.2,
+    method: str = "svd",
+    tag: bool = True,
+):
+    """Lazy counterpart of ``generate_add_mono`` + uniform choice.
+
+    Args:
+        variants (list): ``[(ads, ad_dist), ...]`` adsorbate orientations to consider.
+    """
+    valid = generate_surf_sites(atoms, graph, index, surf_coord)
+    contact = AppendedContactChecker(atoms, contact_error)
+
+    def build(item):
+        v, cycle = item
+        ads, ad_dist = variants[v]
+        cand = _add_mono_candidate(atoms, ads, graph, cycle, ad_dist, method, tag)
+        return None if cand is None or contact.touches(cand) else cand
+
+    return draw_one([(v, c) for v in range(len(variants)) for c in valid], build, rng)
+
+
+def _add_bi_pairs(atoms, ads, graph, surf_index, surf_coord, ads_index, ads_add_error):
+    """Pairs of sites whose distance matches the bidentate adsorbate. The reference position
+    of a site does not depend on its partner, so it is computed once per site (it used to be
+    recomputed for every pair)."""
+    valid_sites = generate_surf_sites(atoms, graph, surf_index, surf_coord)
+    ads_bi_dist = norm(ads[ads_index[0]].position - ads[ads_index[1]].position)
+    cell = atoms.cell[:]
+    refs = [get_ref_pos_index(site, atoms, graph) for site in valid_sites]
+    pairs = []
+    for i, j in combinations(range(len(valid_sites)), 2):
+        diff = minimum_image_distance(refs[i], refs[j], cell)
+        if is_within_tolerance(diff, ads_bi_dist, ads_bi_dist * ads_add_error):
+            pairs.append((valid_sites[i], valid_sites[j]))
+    return pairs
+
+
+def _add_bi_candidate(atoms, ads, graph, sites, ads_index, ad_dist, ads_bi_dist, method, tag):
+    """Substrate + bidentate adsorbate on the site pair ``sites``, before the contact check;
+    ``None`` if the pair cannot hold it."""
+    cell = atoms.cell[:]
+    ads_copy = ads.copy()
+    cycle_1, cycle_2 = sites
+
+    # Get the site information like the normal direction
+    normal_1, offset_1 = get_normals(cycle_1, atoms, graph, method=method)
+    normal_2, offset_2 = get_normals(cycle_2, atoms, graph, method=method)
+    normal_t, _ = get_normals(list(set(cycle_2 + cycle_1)), atoms, graph, method=method)
+    unit_normal_1 = normal_1 / norm(normal_1)
+    unit_normal_2 = normal_2 / norm(normal_2)
+
+    diff = minimum_image_distance(offset_1, offset_2, cell)
+    diff_og = norm(offset_2 - offset_1)
+
+    if isinstance(ad_dist[0], str):
+        offset_1 = get_offset(offset_1, ad_dist[0], cycle_1, unit_normal_1, atoms, ads_copy)
+
+    elif isinstance(ad_dist[0], float) or isinstance(ad_dist[0], int):
+        if ad_dist[0] < np.average([covalent_radii[atoms[i].number] for i in cycle_1]):
+            print("Issue in distance of adsorbate and substrate")
+            return None
+        offset_1 = get_average_cycle_position(cycle_1, atoms)
+        if norm(offset_1 - atoms[cycle_1[0]].position) < 0.01 and len(cycle_1) != 1:
+            return None
+        offset_1 += ad_dist[0] * unit_normal_1
+
+    if isinstance(ad_dist[1], str):
+        offset_2 = get_offset(offset_2, ad_dist[1], cycle_2, unit_normal_2, atoms, ads_copy)
+    elif isinstance(ad_dist[1], float) or isinstance(ad_dist[1], int):
+        if ad_dist[1] < np.average([covalent_radii[atoms[i].number] for i in cycle_2]):
+            print("Issue in distance of adsorbate and substrate")
+            return None
+        offset_2 = get_average_cycle_position(cycle_2, atoms)
+        if norm(offset_2 - atoms[cycle_2[0]].position) < 0.01 and len(cycle_2) != 1:
+            return None
+        offset_2 += ad_dist[1] * unit_normal_2
+    if abs(diff - diff_og) > 0.001:
+        target_vector = minimum_image_distance(offset_1, offset_2, cell, get_norm=False)
+    else:
+        target_vector = offset_2 - offset_1
+    if diff > ads_bi_dist:
+        target_pos = offset_1 + target_vector / norm(target_vector) * (diff - ads_bi_dist) / 2
+    else:
+        target_pos = offset_1
+    ads_copy = rotate_atoms_bi_along_vector(ads_copy, ads_index, target_vector, target_pos, normal_t)
+    return add_ads(atoms, ads_copy, offset=[0, 0, 0], tag=tag)
 
 
 def generate_add_bi(
@@ -162,103 +280,40 @@ def generate_add_bi(
     Returns:
        ase.Atoms:
     """
-    movie = []
-    contact = AppendedContactChecker(atoms, contact_error)  # substrate is checked once
-    # Get all possible sites
-    valid_sites = generate_surf_sites(atoms, graph, surf_index, surf_coord)
+    pairs = _add_bi_pairs(atoms, ads, graph, surf_index, surf_coord, ads_index, ads_add_error)
     ads_bi_dist = norm(ads[ads_index[0]].position - ads[ads_index[1]].position)
-    cell = atoms.cell[:]
-
-    # Of all the sites , consider of pair of sites which can adsorb bidentate ligand/ads
-    valid_bi_sites = []
-    possible = list(combinations(valid_sites, 2))
-
-    # Of all the pair of sites, make sure distance between them is similar to the ligand/ads dist
-    for sites in possible:
-        ref1 = get_ref_pos_index(sites[0], atoms, graph)
-        ref2 = get_ref_pos_index(sites[1], atoms, graph)
-        diff = minimum_image_distance(ref1, ref2, cell)
-        if is_within_tolerance(diff, ads_bi_dist, ads_bi_dist * ads_add_error):
-            valid_bi_sites.append(sites)
-
-    # Adding the ligand/ads to the sites
-    for sites in valid_bi_sites:
-        ads_copy = ads.copy()
-        cycle_1, cycle_2 = sites
-
-        # Get the site information like the normal direction
-        normal_1, offset_1 = get_normals(cycle_1, atoms, graph, method=method)
-        normal_2, offset_2 = get_normals(cycle_2, atoms, graph, method=method)
-        normal_t, _ = get_normals(
-            list(set(cycle_2 + cycle_1)), atoms, graph, method=method
-        )
-        unit_normal_1 = normal_1 / norm(normal_1)
-        unit_normal_2 = normal_2 / norm(normal_2)
-
-        diff = minimum_image_distance(offset_1, offset_2, cell)
-        diff_og = norm(offset_2 - offset_1)
-
-        if isinstance(ad_dist[0], str):
-            offset_1 = get_offset(
-                offset_1, ad_dist[0], cycle_1, unit_normal_1, atoms, ads_copy
-            )
-
-        elif isinstance(ad_dist[0], float) or isinstance(ad_dist[0], int):
-            if ad_dist[0] < np.average(
-                [covalent_radii[atoms[i].number] for i in cycle_1]
-            ):
-                print("Issue in distance of adsorbate and substrate")
-                continue
-            else:
-                offset_1 = get_average_cycle_position(cycle_1, atoms)
-                if (
-                    norm(offset_1 - atoms[cycle_1[0]].position) < 0.01
-                    and len(cycle_1) != 1
-                ):
-                    continue
-                offset_1 += ad_dist[0] * unit_normal_1
-
-        if isinstance(ad_dist[1], str):
-            offset_2 = get_offset(
-                offset_2, ad_dist[1], cycle_2, unit_normal_2, atoms, ads_copy
-            )
-        elif isinstance(ad_dist[1], float) or isinstance(ad_dist[1], int):
-            if ad_dist[1] < np.average(
-                [covalent_radii[atoms[i].number] for i in cycle_2]
-            ):
-                print("Issue in distance of adsorbate and substrate")
-                continue
-            else:
-                offset_2 = get_average_cycle_position(cycle_2, atoms)
-                if (
-                    norm(offset_2 - atoms[cycle_2[0]].position) < 0.01
-                    and len(cycle_2) != 1
-                ):
-                    continue
-                offset_2 += ad_dist[1] * unit_normal_2
-        if abs(diff - diff_og) > 0.001:
-            target_vector = minimum_image_distance(
-                offset_1, offset_2, cell, get_norm=False
-            )
-        else:
-            target_vector = offset_2 - offset_1
-        if diff > ads_bi_dist:
-            target_pos = (
-                offset_1
-                + target_vector / norm(target_vector) * (diff - ads_bi_dist) / 2
-            )
-        else:
-            target_pos = offset_1
-        ads_copy = rotate_atoms_bi_along_vector(
-            ads_copy, ads_index, target_vector, target_pos, normal_t
-        )
-        atoms_copy = add_ads(atoms, ads_copy, offset=[0, 0, 0], tag=tag)
+    contact = AppendedContactChecker(atoms, contact_error)  # substrate is checked once
+    movie = []
+    for sites in pairs:
+        atoms_copy = _add_bi_candidate(atoms, ads, graph, sites, ads_index, ad_dist, ads_bi_dist, method, tag)
         # Make a final check if atoms are too close to each other
-        if contact.touches(atoms_copy):
-            continue
-        else:
+        if atoms_copy is not None and not contact.touches(atoms_copy):
             movie.append(atoms_copy)
     return movie
+
+
+def draw_add_bi(atoms, variants, graph, surf_index, surf_coord, rng, ads_add_error=0.2,
+                contact_error=0.2, method="svd", tag=True):
+    """Lazy counterpart of ``generate_add_bi`` + uniform choice.
+
+    Args:
+        variants (list): ``[(ads, ads_index, ad_dist), ...]``.
+    """
+    contact = AppendedContactChecker(atoms, contact_error)
+    dists = [norm(ads[ai[0]].position - ads[ai[1]].position) for ads, ai, _ in variants]
+    pool = [
+        (v, sites)
+        for v, (ads, ai, _) in enumerate(variants)
+        for sites in _add_bi_pairs(atoms, ads, graph, surf_index, surf_coord, ai, ads_add_error)
+    ]
+
+    def build(item):
+        v, sites = item
+        ads, ai, ad_dist = variants[v]
+        cand = _add_bi_candidate(atoms, ads, graph, sites, ai, ad_dist, dists[v], method, tag)
+        return None if cand is None or contact.touches(cand) else cand
+
+    return draw_one(pool, build, rng)
 
 
 def distance_point_to_line(p1: np.array, d: np.array, p0) -> float:

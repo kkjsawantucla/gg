@@ -8,7 +8,9 @@ from gg.utils import (
     custom_copy,
     NoReasonableStructureFound,
 )
-from gg.utils_add import generate_add_mono, rotate_mono, rotate_bi, generate_add_bi
+from gg.utils_add import (
+    generate_add_mono, rotate_mono, rotate_bi, generate_add_bi, draw_add_mono, draw_add_bi,
+)
 from gg.utils_graph import get_unique_atoms
 from gg.sites import Sites
 from gg.modifiers.modifiers import ParentModifier
@@ -74,6 +76,7 @@ class Add(ParentModifier):
         unique_method: str = "fullgraph",
         unique_depth: int = 3,
         tag: bool = True,
+        lazy: bool = False,
     ):
         """
         Args:
@@ -112,8 +115,15 @@ class Add(ParentModifier):
 
             weight (float): weight for gcbh.
             Defaults to 1.
+
+            lazy (bool): With ``print_movie=False``, draw one site uniformly and build only that
+            candidate (redrawing if it touches other atoms) instead of building every
+            candidate and choosing one. Same distribution over valid candidates, much cheaper
+            on large surfaces, but a different random stream than ``lazy=False``.
+            Ignored when ``print_movie=True``. Defaults to False.
         """
         super().__init__(weight)
+        self.lazy = lazy
         self.ss = surface_sites
         if isinstance(ads, str):
             if ads in adsorbates:
@@ -203,6 +213,17 @@ class Add(ParentModifier):
                 "No surface sites found, check your Sites Class"
             )
 
+        if self.lazy and not self.print_movie:
+            candidate = draw_add_mono(
+                self.atoms, list(zip(ads_list, ad_dist_list)), g, index, self.surf_coord, self.rng,
+                contact_error=self.ss.contact_error, method=self.method, tag=self.tag,
+            )
+            if candidate is None:
+                raise NoReasonableStructureFound(
+                    "No valid site found (all candidates unusable or touching) in Add Modifier"
+                )
+            return candidate
+
         movie = []
         for i, ads in enumerate(ads_list):
             # Read gg.utils_add to understand the working
@@ -256,6 +277,7 @@ class AddBi(Add):
         unique_method: str = "fullgraph",
         unique_depth: int = 3,
         weight: float = 1,
+        lazy: bool = False,
     ):
         """
         Args:
@@ -302,6 +324,9 @@ class AddBi(Add):
 
             weight (float): weight for gcbh.
             Defaults to 1.
+
+            lazy (bool): Draw and build a single candidate instead of all (see ``Add``).
+            Defaults to False.
         """
         super().__init__(
             surface_sites=surface_sites,
@@ -317,6 +342,7 @@ class AddBi(Add):
             tag=tag,
             unique_method=unique_method,
             unique_depth=unique_depth,
+            lazy=lazy,
         )
 
         if isinstance(ads_id, list) and all(isinstance(item, str) for item in ads_id):
@@ -378,6 +404,21 @@ class AddBi(Add):
             raise NoReasonableStructureFound(
                 "No surface sites found, check your Sites Class"
             )
+        if self.lazy and not self.print_movie:
+            variants = [
+                (self.ads[i], ads_id, self.ads_dist_list[i]) for i, ads_id in enumerate(self.ads_id_list)
+            ]
+            candidate = draw_add_bi(
+                self.atoms, variants, g, index, self.surf_coord, self.rng,
+                ads_add_error=self.ads_add_error, contact_error=self.ss.contact_error,
+                method=self.method, tag=self.tag,
+            )
+            if candidate is None:
+                raise NoReasonableStructureFound(
+                    "No valid site pair found (all candidates unusable or touching) in AddBi Modifier"
+                )
+            return candidate
+
         movie = []
 
         for i, ads_id in enumerate(self.ads_id_list):

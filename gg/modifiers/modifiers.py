@@ -16,6 +16,7 @@ from gg.utils import (
     NoReasonableStructureFound,
 )
 from gg.utils_graph import get_unique_atoms
+from gg.utils_add import draw_one
 from gg.sites import Sites
 
 __author__ = "Kaustubh Sawant"
@@ -466,6 +467,7 @@ class Swap(
         unique_method: str = "fullgraph",
         unique_depth: int = 3,
         weight: float = 1,
+        lazy: bool = False,
     ):
         """
         Args:
@@ -491,8 +493,13 @@ class Swap(
 
             weight (float): weight for gcbh.
             Defaults to 1.
+
+            lazy (bool): With ``print_movie=False`` draw one atom pair and build only that
+            candidate (redrawing if atoms touch). Same distribution over valid swaps, different
+            random stream; ignored for ``print_movie=True``. Defaults to False.
         """
         super().__init__(weight)
+        self.lazy = lazy
         self.swap_sym = swap_sym
         self.swap_ind = swap_ind
         self.ss = surface_sites
@@ -500,6 +507,24 @@ class Swap(
         self.unique = unique
         self.unique_method = unique_method
         self.unique_depth = unique_depth
+
+    def _swap_candidate(self, swap_1: int, swap_2: int, random_elem: list):
+        """``self.atoms`` with the elements of atoms ``swap_1``/``swap_2`` exchanged and the one
+        with the larger covalent radius moved along its free normal; ``None`` if atoms touch."""
+        atoms = custom_copy(self.atoms)
+        symbols = atoms.get_chemical_symbols()
+        symbols[swap_1] = random_elem[1]
+        symbols[swap_2] = random_elem[0]
+        atoms.set_chemical_symbols(symbols)
+        if covalent_radii[atoms[swap_1].number] >= covalent_radii[atoms[swap_2].number]:
+            index = swap_1
+        else:
+            index = swap_2
+        g = self.ss.get_graph(atoms)
+
+        # Move atoms if there is significant diff in covalent radii
+        atoms = move_along_normal(index, atoms, g)
+        return None if check_contact(atoms, error=self.ss.contact_error) else atoms
 
     def get_modified_atoms(self, atoms: Atoms) -> Atoms:
         """
@@ -543,32 +568,20 @@ class Swap(
         movie = []
 
         # select comination of indices for the two elements
-        combinations = product(ind_1, ind_2)
-        for comb in combinations:
-            atoms = custom_copy(self.atoms)
-            swap_1, swap_2 = comb
-            symbols = atoms.get_chemical_symbols()
-            symbols[swap_1] = random_elem[1]
-            symbols[swap_2] = random_elem[0]
-            atoms.set_chemical_symbols(symbols)
-            if (
-                covalent_radii[atoms[swap_1].number]
-                >= covalent_radii[atoms[swap_2].number]
-            ):
-                index = swap_1
-            else:
-                index = swap_2
-            g = self.ss.get_graph(atoms)
+        if self.lazy and not self.print_movie:
+            atoms = draw_one(
+                list(product(ind_1, ind_2)),
+                lambda comb: self._swap_candidate(comb[0], comb[1], random_elem),
+                self.rng,
+            )
+            if atoms is None:
+                raise NoReasonableStructureFound("Movie was empty")
+            return atoms
 
-            # Move atoms if there is significant diff in covalent radii
-            atoms = move_along_normal(index, atoms, g)
-
-            if check_contact(atoms, error=self.ss.contact_error):
-                del atoms
-                continue
-            else:
+        for swap_1, swap_2 in product(ind_1, ind_2):
+            atoms = self._swap_candidate(swap_1, swap_2, random_elem)
+            if atoms is not None:
                 movie.append(atoms)
-                del atoms
         if not movie:
             raise NoReasonableStructureFound("Movie was empty")
         if self.print_movie:
