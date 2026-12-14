@@ -42,6 +42,8 @@ CONFIGS = {
     "thompson": {"modifier_policy": "thompson"},
     "ucb+geometry": {"modifier_policy": "ucb", "geometry": GEOM},
     "thompson+geometry": {"modifier_policy": "thompson", "geometry": GEOM},
+    "ctx_thompson": {"modifier_policy": "ctx_thompson"},
+    "ctx_thompson+geometry": {"modifier_policy": "ctx_thompson", "geometry": GEOM},
     "thompson+geometry+cost": {"modifier_policy": "thompson", "modifier_policy_params": {"cost_aware": True},
                                "geometry": GEOM},
 }

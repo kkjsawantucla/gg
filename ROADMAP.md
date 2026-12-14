@@ -1,5 +1,14 @@
 # Roadmap
 
+## Status of the next-generation programme (Graph-GCBH)
+
+* **Phase A (done, PR #48)**: geometry-aware uniqueness (`gg.descriptors`, `geometry:` config), modifier-policy interface
+  (`gg.policies`, default unchanged and bit-identical), evaluation counters, benchmarks (`benchmarks/`), competitor audit
+  (`docs/research/competitors.md`), results in `docs/research/phase_a.md`.
+* **Phase B (started)**: UCB/Thompson are in as experimental and did **not** beat the heuristic at 4000 evaluations (12 seeds);
+  contextual Thompson sampling is implemented and being benchmarked. Stagnation handling and novelty-driven selection are open.
+* Phases C-E (population, surrogate, shared chemical-potential search) are not started.
+
 Phase 1 (this release, 0.2.0) made `gg` correct and reproducible: explicit relaxation outcomes, total-Ω Metropolis,
 seeded and restartable runs, consistent graph uniqueness, validated reservoirs and phase diagrams.
 The items below are **not implemented**. Every direction states a hypothesis, a baseline, metrics and the

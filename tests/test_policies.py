@@ -120,3 +120,44 @@ def test_gcbh_with_bandit_policy_restarts_bit_for_bit(workdir, name):  # noqa: F
     again.run(steps=3)
     assert (fingerprint(again), no_time(again.policy.state_dict())) == ref
     assert again.c["n_evals"] >= again.c["n_relax"] > 0
+
+
+def test_contextual_policy_learns_context_dependent_best_arm():
+    rng = np.random.default_rng(4)
+    pol = make_policy("ctx_thompson", {"reward_weights": {"downhill": 1.0}})
+    best = {"low": "a", "high": "b"}  # which modifier pays off depends on the context
+    for t in range(1500):
+        ctx = "low" if t % 2 else "high"
+        k = pol.select(["a", "b"], [1, 1], rng, ctx)
+        hit = rng.random() < (0.85 if k == best[ctx] else 0.1)
+        pol.update(k, Outcome("converged", -1.0 if hit else 1.0), ctx)
+    for ctx in ("low", "high"):
+        picks = [pol.select(["a", "b"], [1, 1], rng, ctx) for _ in range(200)]
+        assert picks.count(best[ctx]) > 160
+
+
+def test_unseen_context_falls_back_to_global_statistics():
+    rng = np.random.default_rng(5)
+    pol = make_policy("ctx_thompson", {"reward_weights": {"downhill": 1.0}})
+    for _ in range(300):
+        k = pol.select(["a", "b"], [1, 1], rng, "seen")
+        hit = rng.random() < (0.9 if k == "a" else 0.1)
+        pol.update(k, Outcome("converged", -1.0 if hit else 1.0), "seen")
+    picks = [pol.select(["a", "b"], [1, 1], rng, "never seen") for _ in range(200)]
+    assert picks.count("a") > 150
+
+
+def test_gcbh_runs_with_contextual_policy_and_restarts(workdir):  # noqa: F811
+    cfg = CONFIG + "modifier_policy: ctx_thompson\n"
+    full = make(cfg)
+    full.run(steps=6)
+    ref = fingerprint(full)
+    import shutil
+    for f in workdir.iterdir():
+        shutil.rmtree(f) if f.is_dir() else f.unlink()
+    part = make(cfg)
+    part.run(steps=3)
+    again = make(cfg, restart=True)
+    again.run(steps=3)
+    assert fingerprint(again) == ref
+    assert any("|" in k for k in again.policy.cn)  # contexts were recorded

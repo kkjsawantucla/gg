@@ -79,6 +79,7 @@ class ModifierPolicy:
     name = "base"
     learns_weights = False  # True: Gcbh applies the historical x1.05 weight update (heuristic only)
     excludes_unavailable = False  # True: Gcbh hides modifiers that found no structure in this step
+    uses_context = False  # True: Gcbh passes ``context`` (a short string, see Gcbh._context) to select/update
 
     def __init__(self, reward_weights: Optional[dict] = None, cost_aware: bool = False, **_unused):
         self.reward_weights = dict(reward_weights) if reward_weights else dict(DEFAULT_REWARD)
@@ -88,10 +89,10 @@ class ModifierPolicy:
         self.stats = {}  # name -> {"n", "reward", "calls", "time", "new_minimum", "accepted"}
 
     # -- interface
-    def select(self, names: Sequence[str], weights: Sequence[float], rng: np.random.Generator) -> str:
+    def select(self, names: Sequence[str], weights: Sequence[float], rng: np.random.Generator, context: Optional[str] = None) -> str:
         raise NotImplementedError
 
-    def update(self, name: str, outcome: Outcome) -> float:
+    def update(self, name: str, outcome: Outcome, context: Optional[str] = None) -> float:
         """Record an outcome; returns the (possibly cost-normalised) reward used for learning."""
         r = reward(outcome, self.reward_weights)
         if self.cost_aware and self.n_updates > 0:
@@ -107,10 +108,10 @@ class ModifierPolicy:
         s["new_minimum"] += int(outcome.new_minimum)
         s["accepted"] += int(outcome.accepted)
         s["failed"] += int(outcome.status != "converged")
-        self._learn(name, r)
+        self._learn(name, r, context)
         return r
 
-    def _learn(self, name: str, r: float):  # pragma: no cover - overridden
+    def _learn(self, name: str, r: float, context: Optional[str] = None):  # pragma: no cover - overridden
         pass
 
     # -- checkpoint
@@ -134,7 +135,7 @@ class HeuristicPolicy(ModifierPolicy):
     name = "heuristic"
     learns_weights = True
 
-    def select(self, names, weights, rng):
+    def select(self, names, weights, rng, context=None):
         w = np.asarray(weights, dtype=float)
         return str(rng.choice(list(names), p=w / w.sum()))
 
@@ -149,7 +150,7 @@ class StaticPolicy(HeuristicPolicy):
 class UniformPolicy(ModifierPolicy):
     name = "uniform"
 
-    def select(self, names, weights, rng):
+    def select(self, names, weights, rng, context=None):
         idx, _ = self._positive(names, weights)
         return str(names[int(idx[rng.integers(len(idx))])])
 
@@ -167,7 +168,7 @@ class _BanditPolicy(ModifierPolicy):
         self.n = {}  # discounted pull counts
         self.s = {}  # discounted reward sums
 
-    def _learn(self, name, r):
+    def _learn(self, name, r, context=None):
         if self.gamma < 1:  # discount every arm's history, then add the new observation
             for k in self.n:
                 self.n[k] *= self.gamma
@@ -195,7 +196,7 @@ class UCBPolicy(_BanditPolicy):
         super().__init__(**kw)
         self.c = float(c)  # reward is in [0, 1]; c = sqrt(2) is the textbook value (more exploring)
 
-    def select(self, names, weights, rng):
+    def select(self, names, weights, rng, context=None):
         idx, _ = self._positive(names, weights)
         untried = [int(i) for i in idx if self.n.get(names[i], 0.0) <= 0]
         if untried:
@@ -223,7 +224,7 @@ class ThompsonPolicy(_BanditPolicy):
         super().__init__(**kw)
         self.prior = float(prior)  # Beta(prior, prior): 1 is uniform
 
-    def select(self, names, weights, rng):
+    def select(self, names, weights, rng, context=None):
         idx, _ = self._positive(names, weights)
         draws = []
         for i in idx:
@@ -237,14 +238,70 @@ class ThompsonPolicy(_BanditPolicy):
         return d
 
 
+class ContextualThompsonPolicy(ThompsonPolicy):
+    """Thompson sampling with a *discrete context* (EXPERIMENTAL, Phase B).
+
+    The context is a short string built by ``Gcbh._context`` from interpretable features of the
+    current structure (coverage bucket, stagnation). For every (context, modifier) pair a Beta
+    posterior is kept; it is shrunk towards the modifier's context-free statistics with
+    ``shrink`` pseudo-observations, so an unseen context starts from the global mean instead of
+    from ignorance:  theta ~ Beta(a0 + S_c + shrink*m, b0 + (N_c - S_c) + shrink*(1 - m)),
+    m = global mean reward of the modifier (0.5 if untried). With ``shrink=0`` the contexts are
+    independent; with a single context it reduces to plain Thompson sampling.
+    """
+
+    name = "ctx_thompson"
+    uses_context = True
+
+    def __init__(self, shrink: float = 3.0, **kw):
+        super().__init__(**kw)
+        self.shrink = float(shrink)
+        self.cn = {}  # "context|modifier" -> discounted pulls
+        self.cs = {}  # "context|modifier" -> discounted reward sum
+
+    def _learn(self, name, r, context=None):
+        super()._learn(name, r)
+        if self.gamma < 1:
+            for k in self.cn:
+                self.cn[k] *= self.gamma
+                self.cs[k] *= self.gamma
+        key = f"{context}|{name}"
+        self.cn[key] = self.cn.get(key, 0.0) + 1.0
+        self.cs[key] = self.cs.get(key, 0.0) + r
+
+    def select(self, names, weights, rng, context=None):
+        idx, _ = self._positive(names, weights)
+        draws = []
+        for i in idx:
+            nm = names[i]
+            n_g = self.n.get(nm, 0.0)
+            m = self.s.get(nm, 0.0) / n_g if n_g > 0 else 0.5
+            key = f"{context}|{nm}"
+            n_c, s_c = self.cn.get(key, 0.0), self.cs.get(key, 0.0)
+            a = self.prior + s_c + self.shrink * m
+            b = self.prior + max(n_c - s_c, 0.0) + self.shrink * (1 - m)
+            draws.append(rng.beta(a, b))
+        return str(names[int(idx[int(np.argmax(draws))])])
+
+    def state_dict(self):
+        d = super().state_dict()
+        d.update({"shrink": self.shrink, "cn": self.cn, "cs": self.cs})
+        return d
+
+    def load_state_dict(self, d):
+        super().load_state_dict(d)
+        self.cn, self.cs = dict(d["cn"]), dict(d["cs"])
+
+
 POLICIES = {
     "heuristic": HeuristicPolicy,
     "static": StaticPolicy,
     "uniform": UniformPolicy,
     "ucb": UCBPolicy,
     "thompson": ThompsonPolicy,
+    "ctx_thompson": ContextualThompsonPolicy,
 }
-EXPERIMENTAL = {"ucb", "thompson"}
+EXPERIMENTAL = {"ucb", "thompson", "ctx_thompson"}
 
 
 def make_policy(name: str = "heuristic", params: Optional[dict] = None) -> ModifierPolicy:
