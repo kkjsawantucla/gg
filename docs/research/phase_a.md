@@ -37,3 +37,15 @@ a software-test model, not a validated description of O/H on Cu. "Best known" is
 * **Result**: `ctx_thompson` 3.93 (vs heuristic 3.71; +0.22 [-0.11, +0.57], 4 wins/8 losses, p = 0.20); `ctx_thompson+geometry` 3.47 (-0.24 [-0.53, +0.05], 7/5, p = 0.27).
   Neither is distinguishable from the heuristic. Context alone did not help; the geometry-aware variants look slightly better (UCB+geometry 3.43, ctx+geometry 3.47, both with CIs including 0) and have much lower duplicate rates (0.08-0.10 vs 0.22-0.29), which is consistent across three policies but remains unproven for Omega.
 * **Next experiment**: add the geometry flags to the *heuristic* with more seeds (heuristic+geometry was 3.80, so the effect is not simply geometry) and ablate the reward weights; with 12 seeds the detectable paired difference is ~0.3-0.5 eV.
+
+## B2 Reward ablation, stagnation restarts, more seeds (20 seeds; seeds 0-19; `policies_summary.*`)
+Paired against `heuristic` (final best Omega 3.834), 20 seeds: `ucb+geometry` 3.420 (-0.41 [-0.70, -0.13], 16/4 wins, p = 0.011); `ucb+geometry` with reward new-minimum only 3.175 (-0.66, 16/4, p = 0.0002);
+with a novelty term 3.443 (-0.39, 15/5, p = 0.008); downhill only 3.572 (-0.26, p = 0.14); `heuristic+geometry` 3.791 (p = 0.70); `ucb+geometry+restart` 3.407.
+Duplicate rate (post hoc) 0.06-0.08 for UCB+geometry variants vs 0.22 for the heuristic; downhill-only reward 0.35. **Caveat**: ~10 configurations were compared and the best reward was picked after seeing the data, so these p-values are optimistic (Bonferroni over ~10 tests: only the new-minimum-only variant survives).
+**Stagnation restarts** (`steps: 12`) fired 0.15-0.95 times per run because the best Omega kept improving within 4000 evaluations: this ablation is **inconclusive**, not negative.
+
+## B3 Confirmation on fresh seeds (20-39; `policies_confirm_summary.*`)
+Hypothesis fixed before the run: UCB with geometry-aware new-minimum flags beats the heuristic. Heuristic 3.856; `ucb+geometry` 3.222 (-0.63 [-0.83, -0.44], 19/1, Wilcoxon p = 2.7e-5); `ucb+geometry:reward=new_minimum` 3.390 (-0.47 [-0.68, -0.23], 18/2, p = 0.0012).
+Note the ranking of the two rewards reversed between B2 and B3, so the reward choice is not resolved; the UCB + geometry effect is.
+**Scientific reading**: bandit selection by itself did not help (B1/Phase A); the benefit appears when the "new minimum" signal is reliable (geometry-aware). Plausible mechanism, **not yet tested**: with the graph-only flag the heuristic and plain bandits cannot tell a re-found minimum from a new one (duplicate rate 0.22 vs 0.06-0.08).
+**Limits**: one small EMT system; 4000 evaluations (far from converged); no test on a landscape with a known global minimum; descriptor tolerances calibrated on the same chemistry. A second system is required before changing any default.

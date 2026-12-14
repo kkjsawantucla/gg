@@ -221,6 +221,11 @@ class MinimaArchive:
                 self._geo[key] = [(i, self._describe(traj[i])) for i in wanted]
         return self._geo[key]
 
+    def _nearest(self, kind, formula, desc) -> float:
+        """Smallest descriptor distance to a stored structure of this composition (``inf`` if
+        none: a new composition is maximally novel)."""
+        return min((self._distance(desc, d) for _, d in self._bucket(kind, formula)), default=float("inf"))
+
     def _geo_match(self, kind, formula, atoms, graph, tol, desc=None) -> bool:
         """True if a stored structure of ``kind`` is within ``tol`` (and graph-equivalent)."""
         desc = self._describe(atoms) if desc is None else desc
@@ -277,6 +282,10 @@ class MinimaArchive:
             graph = self.make_graph(atoms) if self.geometry.get("require_graph", False) else None
             record["new_minimum"] = not self._geo_match(
                 "structure", record["formula"], atoms, graph, self.geometry["tol_post"], desc_new)
+            # structural/compositional novelty in [0, 1]: distance to the nearest stored minimum in
+            # units of 3*tol_post (1 for a new composition or anything >= 3 tolerances away)
+            near = self._nearest("structure", record["formula"], desc_new)
+            record["novelty"] = float(min(near / (3.0 * self.geometry["tol_post"]), 1.0))
         if proposal is not None:
             pieces.append(("proposal", proposal, "fp_proposal", proposal_graph))
         for name, struct, fp_name, known_graph in pieces:
