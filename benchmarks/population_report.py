@@ -26,7 +26,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-PALETTE = {"gcbh": "#222222", "walkers": "#1f77b4", "walkers+shared": "#1b9e77", "+elite": "#d95f02",
+PALETTE = {"gcbh": "#222222", "gcbh+geometry": "#888888", "gcbh+ucb+geometry": "#a6761d", "walkers": "#1f77b4", "walkers+shared": "#1b9e77", "+elite": "#d95f02",
            "shared+cross": "#7570b3", "+crossover": "#e7298a"}
 
 

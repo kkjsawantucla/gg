@@ -37,3 +37,32 @@ Walkers (C1) + shared filter + elite restarts (C2) + crossover as a modifier (C3
 
 ## Protocol
 Identical for all arms: initial structure, calculator, constraints, chemical potentials, relaxation settings, seed index. Budget = force evaluations of ALL walkers (steps + 1 per relaxation, initial relaxations included). `best Omega at budget` uses events with pool clock g <= budget. Report: best Omega vs evaluations, probability of reaching the best known (Wilson CI), evaluations to target (censored), unique low-Omega minima, duplicate/failed/prefiltered rates, wall time per 1000 evaluations, paired Wilcoxon + bootstrap CI against `gcbh` and `walkers+shared`.
+
+## Results
+
+### Lattice gas, O/Cu(111) 3x3 (analytic, exact reference) — `pop_lattice_summary.md`, figure `pop_lattice_convergence.png`
+System (`benchmarks/lattice_gas.py`): frozen Cu(111) 3x3x2 slab, O on the 18 three-fold hollows, short-range shifted-force Morse O-Cu plus a pair potential (NN repulsion, attraction at the sqrt(3) distance); a toy, not a model of O on Cu.
+Reference: all 2^18 occupations enumerated rigidly, the lowest 600 relaxed: best relaxed Omega = -1.0323 eV (3 O, 6 degenerate states), nearest competitor 6 O at -1.012 eV
+(`lattice_reference.json`). It is the best structure found by a systematic procedure, not a proof; no run went below it. 20 seeds per arm, budget 1200 force evaluations
+(all walkers, initial relaxations included), 4 walkers for population arms, success = within 0.02 eV of the reference.
+
+| arm | P(success) [Wilson 95%] | final best mean [95% CI] | paired vs `gcbh`: mean diff, wins/losses, Wilcoxon p | paired vs `walkers+shared`: mean diff, wins/losses, p |
+|---|---|---|---|---|
+| gcbh (conventional) | 0.70 [0.48, 0.85] | -0.881 | - | -0.021, 11/9, 0.60 |
+| gcbh+geometry | 0.50 [0.30, 0.70] | -0.804 | +0.077, 4/11, 0.030 | +0.056, 11/9, 0.90 |
+| gcbh+ucb+geometry | 0.55 [0.34, 0.74] | -0.902 | -0.021, 8/12, 0.73 | -0.042, 13/7, 0.48 |
+| walkers | 0.60 [0.39, 0.78] | -0.858 | +0.023, 8/9, 0.68 | +0.002, 7/8, 0.93 |
+| walkers+shared | 0.50 [0.30, 0.70] | -0.860 | +0.021, 9/11, 0.60 | - |
+| +elite (restarts) | 0.55 [0.34, 0.74] | -0.847 | +0.034, 11/9, 0.93 | +0.012, 7/6, 0.95 |
+| shared+cross | 0.80 [0.58, 0.92] | -0.973 | -0.093 [-0.205, +0.008], 12/8, 0.57 | -0.114 [-0.207, -0.014], 14/6, 0.036 |
+| +crossover (all) | 0.85 [0.64, 0.95] | -1.009 | -0.128 [-0.230, -0.031], 12/8, 0.29 | -0.149 [-0.257, -0.048], 12/8, 0.036 |
+
+**Reading (conservative).**
+* Independent walkers, the shared visited filter and elite restarts, alone, are **not** better than one conventional walker at equal evaluations (all paired differences within noise).
+* Adding crossover is the only change that moves the numbers: P(success) 0.80-0.85 vs 0.70 (conventional) and 0.50-0.60 (walkers). Against `gcbh` the bootstrap CI of the paired mean difference excludes 0 for `+crossover`, but the Wilcoxon test does not (p = 0.29; 12 wins, 8 losses) and the Wilson intervals overlap heavily. Against `walkers+shared` both tests give p = 0.036. With 16 comparisons uncorrected, this is **suggestive, not established**; it would not survive a Bonferroni correction.
+* `gcbh+geometry` is *worse* than `gcbh` (p = 0.030 uncorrected, 4 wins/11 losses); `gcbh+ucb+geometry` is indistinguishable from `gcbh`. Phase B's UCB+geometry advantage on the EMT slab is **not** reproduced on this second system.
+* Overheads: wall time per 1000 evaluations is 12-14 s for every arm (calculator is trivial, so this is the framework overhead; it does not grow with W); failed relaxations 0 %.
+* Duplicate rate (cluster-based, all relaxations) 0.66-0.82; the 3x3 system has few distinct low minima (about 0.6-1.1 per run within 0.1 eV), so "unique low minima" cannot discriminate arms here.
+
+**Limits**: one small system with a 6-fold degenerate optimum (a 4x4 cell has no exact enumeration here and Add only supports 1-3-fold sites, so fcc(100) 4-fold hollows are unreachable); 20 seeds detect only paired differences of roughly 0.1-0.15 eV; the budget (1200) was chosen after a pilot in which conventional GCBH reached the reference in 3 of 4 seeds at 2000 evaluations, i.e. it was set to avoid a ceiling, which is a design choice that affects every number; Lennard-Jones clusters were not run (single-species grand-canonical LJ has no finite optimum without an artificial bound).
+Two earlier parametrisations of the toy calculator had unintended off-lattice minima (substrate reconstruction, subsurface and stacked O) that made the enumeration not the true minimum; they were discovered by running walkers against the reference and fixed in the calculator, and their results are not reported.

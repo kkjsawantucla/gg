@@ -9,7 +9,13 @@
   (-0.41 eV, 20 seeds; confirmed -0.63 eV on 20 fresh seeds); UCB/Thompson/contextual without `geometry` and `heuristic+geometry`
   alone do not. Default stays `heuristic`. Stagnation restarts and a novelty reward term are implemented (restarts fired too
   rarely to be tested). **Open**: a purely novelty-driven selector, site-level context, validation on a second system (Lennard-Jones/lattice gas) before any default change.
-* Phases C-E (population, surrogate, shared chemical-potential search) are not started.
+* **Phase C (started on the owner's instruction, draft PRs #51-#53)**: independent walkers with a shared archive, an elite set with a
+  geometric diversity constraint, stagnation restarts from the elite, and a graph-fragment cut-and-splice crossover modifier
+  (`gg.population`, `gg.crossover`; heuristic optimization, not a sampler). First measured result (analytic Cu(111) lattice gas with an exact
+  reference, 20 seeds, equal evaluations): walkers/sharing/restarts alone are not better than conventional GCBH; adding crossover is
+  suggestive (P(success) 0.85 vs 0.70, paired p = 0.29 vs `gcbh`, 0.036 vs `walkers+shared`, uncorrected) but not established. The Phase B UCB+geometry advantage was **not** reproduced on this second system
+  (`docs/research/phase_c.md`). EMT slab benchmark: see that file. Open: more systems and seeds, Lennard-Jones, multiple comparisons.
+* Phases D-E (surrogate, shared chemical-potential search) are not started.
 
 Phase 1 (this release, 0.2.0) made `gg` correct and reproducible: explicit relaxation outcomes, total-Ω Metropolis,
 seeded and restartable runs, consistent graph uniqueness, validated reservoirs and phase diagrams.
