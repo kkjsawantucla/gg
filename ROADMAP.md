@@ -41,7 +41,9 @@ candidates there. The graph archive is a Python list inside a pickle written at 
 * **Metrics**: checkpoint time and size vs. number of minima; restart time; lossless reproduction of `plot_phase_diagram_from_run` entries.
 * **Minimum experiment**: synthetic 10⁵ minima; compare checkpoint cost; verify identical phase-diagram entries from archive vs. folder walk.
 
-### P2.4 Profiling and optimization of candidate generation
+### P2.4 Profiling and optimization of candidate generation — first round done in 0.3.1
+* **Result**: candidate generation was 95 % of a step (EMT relaxation 2 %). One `Add` proposal on the 206-atom ZnO/Cu example: 18.9 s → 0.79 s; `ClusterRotate` 2.5 s → 0.12 s; a 12-step seeded EMT run on a 48-atom Cu(111) slab: 55 s → 8.8 s with identical `fe`, `fe_min` and archive energies. Causes: a full neighbor list + Python loop per candidate in `check_contact` (84 %), `networkx.find_cycle` on every 3-atom combination, scalar double loop in `check_and_adjust`. All fixes are exact (proven against the old code on randomized inputs, kept as tests).
+* **Next (open)**: the profile is now flat (thousands of small numpy calls in `get_normals`, `closest_periodic_image`, `cross`). The big remaining lever is that `print_movie=False` builds *all* ~200 candidate placements and then keeps one. Drawing the site first and building only that candidate (rejection-sampling on contact) is statistically equivalent but changes the random stream, so it needs an opt-in flag and a distribution test, not a silent change.
 * **Hypothesis**: ≥50 % of non-calculator time sits in site detection, subgraph isomorphism in `Remove` and contact checks, and can be cut by caching
   the neighbor list/graph of the current structure across modifiers.
 * **Baseline**: `cProfile` of 500 proposals per modifier on the ZnO/Cu example structure.
