@@ -490,7 +490,21 @@ class Gcbh(Dynamics):
             if keep:  # everything failed once: start over
                 modifier_names = [modifier_names[i] for i in keep]
                 modifier_weights = [modifier_weights[i] for i in keep]
+        if self.policy.uses_context:
+            self._sel_context = self._context()  # the context the choice was made in
+            return self.policy.select(modifier_names, modifier_weights, self.rng, self._sel_context)
         return self.policy.select(modifier_names, modifier_weights, self.rng)
+
+    def _context(self) -> str:
+        """Interpretable context of the current structure for contextual policies: number of
+        adsorbate/reservoir atoms (bucketed by 2, capped) and whether the search has stagnated
+        (>= 5 steps without a new best)."""
+        subs = self.c["substrate_elements"]
+        n_ads = sum(
+            1 for sym in self.atoms.get_chemical_symbols()
+            if (sym not in subs if subs else sym in self.mu)
+        )
+        return f"n{min(n_ads // 2, 4)}|{'stuck' if self.c['no_impr_step'] >= 5 else 'ok'}"
 
     def add_vib_correction(self, instance, name: str):
         """
@@ -795,6 +809,7 @@ class Gcbh(Dynamics):
                     self.policy.update(
                         modifier_name,
                         Outcome(status=result.status, n_evals=self._last_relax[0], wall_time=self._last_relax[1]),
+                        context=getattr(self, "_sel_context", None),
                     )
                     self.c["opt_on"] = -1
                     self.c["nsteps"] += 1
@@ -905,6 +920,7 @@ class Gcbh(Dynamics):
             Outcome(
                 "converged", delta, accept, bool(record.get("new_minimum", True)), improved_best, n_evals, wall
             ),
+            context=getattr(self, "_sel_context", None),
         )
 
         self.logtxt("-------------------------------------------------------")
