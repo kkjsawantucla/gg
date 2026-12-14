@@ -140,7 +140,17 @@ Actions
 ``move: {atom: A, to: SITE, carry: [B]}``                      relocate A to a site; ``carry`` moves rigidly with A
 ``bond: {atom: A, to: B, length, direction, carry}``           place A at bonding distance from B
 ``displace: {atoms: [A], vector: V}``                          translate atoms by a vector specification
+``translate: {select: S, vector: V, include_attached: T}``     rigid translation of a group (collective)
+``rotate: {select: S, axis, angle, center}``                    rigid rotation of a group
+``rattle: {select: S, stdev, axes}``                            independent Gaussian displacements of a group
 =============================================================  ======================================================
+
+Groups are given by labels (``atoms: [A, B]``), a selection (``select:``; may refer to pattern atoms,
+e.g. ``{line: {through: "@X", direction: a}}`` or ``{fragment: {of: "@X", within: adsorbate}}``)
+and ``include_attached: <selection>`` (atoms of that selection bonded to the group move along).
+Protected atoms inside a ``select`` are skipped; a protected atom named by a label invalidates the
+candidate. ``rotate``: ``axis`` is ``x/y/z``, ``a/b/c``, a vector or ``normal``; ``angle`` a maximum
+(uniform in [-m, m]) or ``[lo, hi]``; ``center`` is ``centroid`` or ``"@X"``.
 
 ``move`` and ``bond`` accept ``fragment: true`` (or a selection): the connected fragment of the moving
 atom (paths through ``adsorbate`` atoms if that selection is defined, never through other pattern
