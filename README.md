@@ -12,7 +12,7 @@ See [ROADMAP.md](ROADMAP.md) for planned work and the *Scientific notes* in the 
 for what GCBH does and does not guarantee (global optimization vs. equilibrium sampling).
 
 ## Requirements
-- [python](https://www.python.org/) 3.10 or later
+- [python](https://www.python.org/) 3.13 or later
 - [numpy](https://numpy.org/doc/stable/reference/), [scipy](https://scipy.org/), [pandas](https://pandas.pydata.org/), [matplotlib](https://matplotlib.org/)
 - [ase](https://wiki.fysik.dtu.dk/ase/) (>= 3.22)
 - [networkx](https://networkx.org/)
