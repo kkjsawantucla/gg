@@ -60,6 +60,8 @@ pytest
 * **Presets** for defects (vacancies, interstitials, Frenkel, Schottky, migration), molecules
   (dissociation, association, proton transfer), alloys (segregation, ordering, exchanges) and
   collective reconstructions (layer/overlayer/cluster moves, rows, adatoms, islands).
+* **Breaking:** restarting from checkpoints written by gg < 0.3 (before the minima archive) is no
+  longer supported; finish such runs with gg 0.5 or start a new run.
 * Six runnable examples in `examples/transformations` (Cu(111)+O/H, Cu-Zn, CeO2, silica-alumina,
   ZnO/Cu, supported Pt-Au). See *Declarative transformations* in the documentation.
 

@@ -10,8 +10,7 @@ from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 from ase.io import read
 from ase.optimize import BFGS
-from gg.gcbh import Gcbh, GcbhFlexOpt, STATE_KEYS, metropolis_probability
-from gg.utils import get_area
+from gg.gcbh import Gcbh, GcbhFlexOpt, metropolis_probability
 from gg.modifiers import Add, Remove, Rattle
 from gg.predefined_sites import FlexibleSites
 
@@ -261,15 +260,14 @@ def test_external_optimizer_success_and_reuse(workdir):
     assert again.message == "reused" and again.energy == res.energy
 
 
-def test_legacy_checkpoint_is_loaded_without_touching_trajectories(workdir):
-    """Pre-0.2 checkpoints: flat dict, area-normalised fe, no image counters."""
-    bh = make(CONFIG + "area: true\n")
-    bh.run(steps=2)
-    total, n_traj = bh.c["fe"], len(read("gcbh.traj", ":"))
-    legacy = {k: bh.c[k] for k in STATE_KEYS if k not in ("seed", "n_traj", "n_lm", "failures", "n_failed")}
-    area = get_area(bh.atoms)
-    legacy["fe"], legacy["fe_min"] = bh.c["fe"] / area, bh.c["fe_min"] / area
-    pickle.dump(legacy, open("current_status.pkl", "wb"))
-    again = make(CONFIG + "area: true\n", restart=True)
-    assert again.c["fe"] == pytest.approx(total) and again.c["nsteps"] == bh.c["nsteps"]
-    assert len(read("gcbh.traj", ":")) == n_traj and again.c["n_traj"] == n_traj  # nothing was cut
+def test_pre_archive_checkpoints_are_refused(workdir):
+    """Checkpoints of gg < 0.3 (flat dict, or versioned without the minima archive) are not restored."""
+    bh = make()
+    bh.run(steps=1)
+    good = pickle.load(open("current_status.pkl", "rb"))
+    flat = {k: bh.c[k] for k in ("energy", "fe", "fe_min", "nsteps", "mod_weights")}
+    pre_archive = {**good, "state": {k: v for k, v in good["state"].items() if k != "n_archive"}}
+    for old in (flat, pre_archive):
+        pickle.dump(old, open("current_status.pkl", "wb"))
+        with pytest.raises(RuntimeError, match="gg < 0.3"):
+            make(restart=True)

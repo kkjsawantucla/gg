@@ -57,7 +57,7 @@ CHECKPOINT_VERSION = 2
 # Everything below is run *state*; everything else in ``Gcbh.c`` is configuration that is
 # re-read from the input file on restart.
 STATE_KEYS = (
-    "energy", "fe", "fe_min", "no_impr_step", "nsteps", "mod_weights", "graphs", "acc_hist",
+    "energy", "fe", "fe_min", "no_impr_step", "nsteps", "mod_weights", "acc_hist",
     "temp", "opt_on", "n_failed", "failures", "n_traj", "n_lm", "seed", "n_archive", "n_struct",
     "n_evals", "n_relax", "n_prefiltered", "policy_state", "n_restarts", "last_restart", "n_perturbed", "n_boosted",
 )
@@ -260,7 +260,6 @@ class Gcbh(Dynamics):
         self.c["seed"] = seed_seq.entropy
         self.rng = np.random.default_rng(seed_seq)
         self._mod_rng_states = {}
-        self._legacy_checkpoint = False
         self.logtxt(f'Random seed: {self.c["seed"]}')
 
         self.policy = make_policy(self.c["modifier_policy"], self.c["modifier_policy_params"])
@@ -293,9 +292,8 @@ class Gcbh(Dynamics):
                     f'Checkpoint holds modifier policy "{self.c["policy_state"].get("name")}", '
                     f'starting "{self.policy.name}" without history'
                 )
-        legacy = loaded and self._legacy_checkpoint
-        n_traj = self.c["n_traj"] if loaded and not legacy else None  # None: never truncate
-        n_lm = self.c["n_lm"] if loaded and not legacy else None
+        n_traj = self.c["n_traj"] if loaded else None  # None: never truncate
+        n_lm = self.c["n_lm"] if loaded else None
         self.lm_trajectory = self._open_traj("local_minima.traj", atoms, n_lm)
         self.traj = self._open_traj(trajectory, atoms, n_traj)
         # Archive of relaxed minima + indexed graph fingerprints (visited-structure filter)
@@ -313,13 +311,7 @@ class Gcbh(Dynamics):
             n_records=self.c["n_archive"] if loaded else None,
             n_structures=self.c["n_struct"] if loaded else None,
         )
-        if loaded and self.c["n_archive"] is None and self.c["graphs"]:
-            self.archive.legacy_graphs = self.c["graphs"]  # visited graphs of an older checkpoint
         self._sync_archive_counts()
-        if legacy:  # old checkpoints carry no image counters: adopt what is on disk
-            for key, path in (("n_traj", trajectory), ("n_lm", "local_minima.traj")):
-                with Trajectory(path) as t:
-                    self.c[key] = len(t)
 
         if loaded:
             self.logtxt(f'Starting a clean restart from {self.c["nsteps"]+1}')
@@ -359,7 +351,6 @@ class Gcbh(Dynamics):
                 "nsteps": 0,
                 "mod_weights": {},
                 "opt_on": -1,  # >=0 while a relaxation is running
-                "graphs": [],  # legacy (pre-archive) checkpoints only; see self.archive
                 "n_archive": None,  # records / structures of minima.jsonl|traj at the checkpoint
                 "n_struct": None,
                 "n_failed": 0,
@@ -442,27 +433,22 @@ class Gcbh(Dynamics):
         os.replace(tmp, filename)  # readers see the old or the new checkpoint, never half of one
 
     def _load_checkpoint(self, filename: str) -> bool:
-        """Restore state from ``filename``; False if the checkpoint predates initialization."""
+        """Restore state from ``filename``; False if the checkpoint predates initialization.
+
+        Only checkpoints written by gg 0.3 or later (versioned, with the minima archive) can be
+        restored; older ones raise ``RuntimeError``."""
         with open(filename, "rb") as file:
             payload = pickle.load(file)
-        if "version" in payload:  # current format
-            state = payload["state"]
-            self.atoms = payload["atoms"]
-            self.atoms.calc = self.calc
-            self.rng.bit_generator.state = payload["rng"]
-            self._mod_rng_states = payload.get("mod_rng", {})
-        else:  # legacy flat dictionary: the structure lives in the last image of local_minima.traj
-            state = {k: v for k, v in payload.items() if k in STATE_KEYS}
-            if any(state.get(k) is None for k in ("energy", "fe", "fe_min")):
-                self.logtxt("Cannot restart since energy,fe or fe_min value is missing !")
-                return False
-            self.atoms = read("local_minima.traj")
-            self.atoms.calc = self.calc
-            if self.c["area"]:  # old versions stored area-normalized values
-                area = get_area(self.atoms)
-                state["fe"], state["fe_min"] = state["fe"] * area, state["fe_min"] * area
-            self._legacy_checkpoint = True
-            self.logtxt("Loaded a legacy checkpoint; random stream cannot be restored")
+        if "version" not in payload or payload.get("state", {}).get("n_archive") is None:
+            raise RuntimeError(
+                f"{filename} was written by gg < 0.3 (before the minima archive); restarting such "
+                "runs is no longer supported. Start a new run, or finish this one with gg 0.5."
+            )
+        state = {k: v for k, v in payload["state"].items() if k in STATE_KEYS}
+        self.atoms = payload["atoms"]
+        self.atoms.calc = self.calc
+        self.rng.bit_generator.state = payload["rng"]
+        self._mod_rng_states = payload.get("mod_rng", {})
         state = {k: v for k, v in state.items() if v is not None or k in ("energy", "fe", "fe_min")}
         if state.get("seed") is None:
             state.pop("seed", None)

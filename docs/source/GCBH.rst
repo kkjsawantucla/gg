@@ -153,6 +153,10 @@ relaxation or between the trajectory write and the checkpoint (trajectory files 
 checkpoint and the interrupted step is repeated). A calculation folder of an interrupted attempt is moved to
 ``opt_N.prevK``; ``GcbhFlexOpt`` reuses a converged calculation with identical input instead of repeating it.
 
+Only checkpoints written by gg 0.3 or later can be restored. Checkpoints of older versions (a flat
+dictionary, or a pickled list of visited graphs instead of the ``minima`` archive) raise an error on
+``restart=True``; finish such runs with gg 0.5 or start a new run.
+
 Defining ``chemical_potential``:
 
 Set ``chemical_potential`` to a dictionary mapping each species exchanged with a reservoir (an element or a formula such as ``H2O``) to the energy of one formula unit in the reservoir (eV, same zero as your calculator). For example, use ``{"Cu": -4.10, "O": -7.50, "H": -3.40}`` if those species can be added/removed by your modifiers. Include every species that may change during GCBH moves; missing entries can make free-energy comparisons inconsistent because ``Gcbh`` evaluates ``F = E - sum(mu_i * n_i)`` for acceptance decisions.
