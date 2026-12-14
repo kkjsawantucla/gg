@@ -18,6 +18,7 @@ g(raph)-g(cbh) Documentation
    sites
    selection
    transformations
+   transformation_presets
    modifiers
    command_line
    examples
