@@ -45,6 +45,11 @@ pip install -e ".[test]"
 pytest
 ~~~
 
+## What is new in 0.5
+* Interchangeable modifier-selection policies (`modifier_policy`; default unchanged, UCB/Thompson/contextual are experimental).
+* Optional geometry-aware structure uniqueness (`geometry`), calibrated on a labelled benchmark.
+* Evaluation counters, and a reproducible benchmark suite in `benchmarks/` (results and caveats in `docs/research/`).
+
 ## Usage
 For usage check https://graph-gcbh.readthedocs.io/en/latest/index.html
 
