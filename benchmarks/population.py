@@ -31,9 +31,8 @@ from gg.crossover import CutSplice
 from gg.descriptors import sorted_distance_descriptor, sorted_distance_metric
 from gg.memory import SearchMemory
 from gg.network import Network
-from gg.modifiers import Add, Remove, Replace, Rattle
+from gg.transform import adsorb, desorb, replace, rattle
 from gg.population import Population, PopulationConfig, PopulationWalker
-from gg.predefined_sites import FlexibleSites
 
 N_WALKERS = 4
 EPOCH_EVALS = 50
@@ -64,23 +63,22 @@ def _build(system, ctx, crossover, extra):
     if system == "lattice":
         import lattice_gas as L
         s = L.slab()
-        kw = dict(surf_coord=[3], surf_sym=["Cu"])  # threefold hollows only (the enumerated lattice)
+        coord = [3]  # threefold hollows only (the enumerated lattice)
     else:
         s = fcc111("Cu", (3, 3, 2), vacuum=5.0)
         s.set_constraint(FixAtoms([a.index for a in s if a.tag == 2]))
         s.calc = EMT()
-        kw = dict(surf_coord=[1, 2, 3], surf_sym=["Cu"])
+        coord = [1, 2, 3]
     mu = SYSTEMS[system]["mu"]
     with open("input.yaml", "w") as f:
         yaml.safe_dump({**COMMON, "chemical_potential": mu, "seed": ctx.seed, **extra}, f)
     bh = PopulationWalker(s, logfile=None, config_file="input.yaml", **ctx.walker_kwargs())
-    sites = FlexibleSites(constraints=True)
     for sp in mu:
-        bh.add_modifier(Add(sites, sp, ads_id=[sp], **kw), f"add {sp}")
-        bh.add_modifier(Remove(sites, sp), f"remove {sp}")
+        bh.add_modifier(adsorb(sp, 1, coord, {"element": "Cu", "depth": 1}), f"add {sp}")
+        bh.add_modifier(desorb(sp), f"remove {sp}")
     if system == "emt":
-        bh.add_modifier(Replace(sites, "O", "H"), "replace O->H")
-    bh.add_modifier(Rattle(sites, stdev=0.1), "rattle")
+        bh.add_modifier(replace("O", "H"), "replace O->H")
+    bh.add_modifier(rattle(0.1), "rattle")
     if crossover and ctx.elite_file:
         bh.add_modifier(CutSplice(ctx.elite_file, ["Cu"], mu), "crossover")
     return bh

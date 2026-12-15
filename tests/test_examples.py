@@ -35,3 +35,16 @@ def test_network_example_runs(script, tmp_path):
     out = subprocess.run([sys.executable, script, "--evals", evals], cwd=tmp_path, capture_output=True, text=True,
                          timeout=300, check=True).stdout
     assert "integrity: OK" in out or "OK: exact enumeration" in out
+
+
+MOLECULAR = os.path.join(os.path.dirname(__file__), "..", "examples", "molecular")
+MOLECULAR_EXAMPLES = sorted(glob.glob(os.path.join(MOLECULAR, "0*.py")))
+MARKERS = {"01": "HCOO  denticity 2", "02": "4-anchor", "03": "net change none", "04": "atom ids preserved: True",
+           "05": "GCBH:", "06": "integrity: OK"}
+
+
+@pytest.mark.parametrize("script", MOLECULAR_EXAMPLES, ids=[os.path.basename(e) for e in MOLECULAR_EXAMPLES])
+def test_molecular_example_runs(script, tmp_path):
+    out = subprocess.run([sys.executable, script], cwd=os.path.dirname(script), capture_output=True, text=True,
+                         timeout=600, check=True).stdout
+    assert MARKERS[os.path.basename(script)[:2]] in out

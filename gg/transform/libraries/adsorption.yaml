@@ -13,12 +13,12 @@ rules:
       actions: [{add: {element: "${element}", label: X, to: {type: adsorption, surface: "${surface}"}}}]
       composition: {}
   desorption:
-    version: "1.0"
+    version: "1.1"
     doc: Remove one atom of `element` that is not bonded to an atom of the same element.
     parameters:
       element: {doc: element to remove}
     inverse: adsorption
-    provenance: {source: "GG 0.8 bundled library"}
+    provenance: {source: "GG 0.8 bundled library", changed: "0.9.0: the documented restriction (no bond to an atom of the same element) is now enforced"}
     rule:
-      pattern: {atoms: {X: {element: "${element}"}}}
+      pattern: {atoms: {X: {element: "${element}", coordination: {max: 0, element: ["${element}"]}}}}
       actions: [{remove: [X]}]

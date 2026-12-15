@@ -27,8 +27,8 @@ Quick start
     select(atoms, {"and": ["top", {"element": ["Cu", "Zn"]}]}, named)
 
     # any historical modifier accepts it through SelectionSites
-    from gg.modifiers import Rattle
-    rattle = Rattle(SelectionSites("top", named=named), stdev=0.1)
+    from gg.transform import rattle
+    shake = rattle(0.1, select="top", named=named)
 
 Specification reference
 -----------------------

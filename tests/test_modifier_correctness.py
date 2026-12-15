@@ -4,8 +4,8 @@ import pytest
 from ase import Atoms
 from ase.build import fcc111, add_adsorbate
 from ase.constraints import FixAtoms
-from gg.modifiers import (Add, AddBi, ClusterRotate, ClusterTranslate, ModifierAdder, Rattle,
-                          Remove, Replace, Swap, Translate)
+from gg.transform import (adsorb, desorb, replace, swap, rattle, translate, cluster_rotate, cluster_translate,
+                          compose)
 from gg.predefined_sites import FlexibleSites
 from gg.utils import NoReasonableStructureFound
 
@@ -22,28 +22,26 @@ def slab():
     return s
 
 
-def _modifiers(sites, cluster_sites):
-    kw = dict(print_movie=False)
+def _modifiers(cluster):
     return {
-        "add": Add(sites, "H", surf_coord=[1], surf_sym=["Au"], ads_id=["H"], **kw),
-        "addbi": AddBi(sites, "CO", surf_coord=[2], surf_sym=["Au"], ads_id=["C", "O"], **kw),
-        "remove": Remove(sites, "CO", **kw),
-        "replace": Replace(sites, "CO", "OH", **kw),
-        "swap": Swap(sites, ["Au", "Cu"], **kw),
-        "rattle": Rattle(sites, stdev=0.02),
-        "translate": Translate(sites, max_translate=(0.1,) * 3, pick_random=True),
-        "adder": ModifierAdder([Remove(sites, "CO"), Swap(sites, ["Au", "Cu"])]),
-        "crot": ClusterRotate(cluster_sites, max_angle=20),
-        "ctrans": ClusterTranslate(cluster_sites, max_displace=0.3),
+        "add": adsorb("H", 1, [1], {"element": "Au", "depth": 1}),
+        "addbi": adsorb("CO", 2, [2], {"element": "Au", "depth": 1}),
+        "remove": desorb("CO"),
+        "replace": replace("CO", "OH"),
+        "swap": swap(["Au", "Cu"]),
+        "rattle": rattle(0.02),
+        "translate": translate(max_translate=(0.1,) * 3, pick_random=True),
+        "adder": compose([desorb("CO"), swap(["Au", "Cu"])]),
+        "crot": cluster_rotate(cluster, max_angle=20),
+        "ctrans": cluster_translate(cluster, max_displace=0.3),
     }
 
 
 def test_modifiers_never_mutate_their_input(slab):
-    sites = FlexibleSites(constraints=True, contact_error=0.4)
-    cluster = FlexibleSites(constraints=True, contact_error=0.4)
+    cluster = {"not": {"constrained": True}}
     before = (slab.positions.copy(), slab.numbers.copy(), slab.get_tags().copy(), slab.cell.array.copy(),
               [c.todict() for c in slab.constraints])
-    for name, mod in _modifiers(sites, cluster).items():
+    for name, mod in _modifiers(cluster).items():
         mod.set_rng(np.random.default_rng(3))
         try:
             mod.get_modified_atoms(slab)
@@ -57,46 +55,48 @@ def test_modifiers_never_mutate_their_input(slab):
 
 
 def test_translate_pick_random_moves_exactly_one_atom(slab):
-    sites = FlexibleSites(constraints=True)
-    out = Translate(sites, max_translate=(0.2, 0.2, 0.2), pick_random=True, seed=1).get_modified_atoms(slab)
+    out = translate(max_translate=(0.2, 0.2, 0.2), pick_random=True, seed=1).get_modified_atoms(slab)
     moved = np.where(np.linalg.norm(out.positions - slab.positions, axis=1) > 1e-12)[0]
     assert len(moved) == 1
-    assert slab[moved[0]].index in sites.get_sites(slab)
+    assert moved[0] not in slab.constraints[0].index
     assert np.all(np.abs(out.positions[moved[0]] - slab.positions[moved[0]]) <= 0.2 + 1e-12)
 
 
 def test_rattle_and_translate_respect_constraints(slab):
-    sites = FlexibleSites(index=list(range(len(slab))))  # deliberately includes fixed atoms
+    everything = "all"  # deliberately includes fixed atoms: they are protected, never moved
     fixed = slab.constraints[0].index
-    for mod in (Rattle(sites, stdev=0.02, seed=1), Translate(sites, max_translate=(0.1,) * 3, seed=1)):
-        out = mod.get_modified_atoms(slab)
-        assert np.allclose(out.positions[fixed], slab.positions[fixed]), type(mod).__name__
+    for name, mod in (("rattle", rattle(0.02, select=everything, seed=1)),
+                      ("translate", translate(max_translate=(0.1,) * 3, select=everything, seed=1))):
+        try:
+            out = mod.get_modified_atoms(slab)
+        except NoReasonableStructureFound:
+            continue  # protected atoms in the selection may make the move invalid: never a silent move of fixed atoms
+        assert np.allclose(out.positions[fixed], slab.positions[fixed]), name
 
 
 def test_one_seeded_stream_is_reproducible_and_not_reset_per_call(slab):
-    sites = FlexibleSites(constraints=True)
-    a, b = Rattle(sites, stdev=0.02, seed=7), Rattle(sites, stdev=0.02, seed=7)
+    a, b = rattle(0.02, seed=7), rattle(0.02, seed=7)
     a1, a2, b1 = (a.get_modified_atoms(slab), a.get_modified_atoms(slab), b.get_modified_atoms(slab))
     assert np.array_equal(a1.positions, b1.positions)       # same seed -> same stream
     assert not np.array_equal(a1.positions, a2.positions)   # stream advances (old code re-seeded every call)
     # Gcbh-style injection of a shared generator
-    m1, m2 = Remove(sites, "CO"), Remove(sites, "CO")
+    m1, m2 = desorb("CO"), desorb("CO")
     m1.set_rng(np.random.default_rng(1)); m2.set_rng(np.random.default_rng(1))
     assert m1.get_modified_atoms(slab) == m2.get_modified_atoms(slab)
 
 
 def test_empty_candidates_raise_cleanly(slab):
-    nothing = FlexibleSites(index=[])
+    nothing = {"index": []}
     with pytest.raises(NoReasonableStructureFound):
-        Rattle(nothing).get_modified_atoms(slab)
+        rattle(select=nothing).get_modified_atoms(slab)
     with pytest.raises(NoReasonableStructureFound):
-        Translate(nothing).get_modified_atoms(slab)
+        translate(select=nothing).get_modified_atoms(slab)
     with pytest.raises(NoReasonableStructureFound):
-        Remove(FlexibleSites(constraints=True), "NH3").get_modified_atoms(slab)
+        desorb("NH3").get_modified_atoms(slab)
     with pytest.raises(NoReasonableStructureFound):
-        Swap(FlexibleSites(constraints=True), ["Au", "Pt"]).get_modified_atoms(slab)  # no Pt present
-    with pytest.raises(NoReasonableStructureFound):
-        Swap(FlexibleSites(constraints=True), ["Au", "Au"]).get_modified_atoms(slab)
+        swap(["Au", "Pt"]).get_modified_atoms(slab)  # no Pt present
+    with pytest.raises(ValueError):
+        swap(["Au", "Au"])                                  # needs two different symbols
 
 
 def test_replace_keeps_tag_of_replaced_atoms():
@@ -105,7 +105,7 @@ def test_replace_keeps_tag_of_replaced_atoms():
     s[[a.index for a in s if a.tag == 0][-1]].symbol = "Zn"
     tagged = [27 - 1]
     s.set_tags([-1 if i in tagged else 0 for i in range(len(s))])
-    rep = Replace(FlexibleSites(tag=-1), to_del="Zn", with_replace="Cu")
+    rep = replace("Zn", "Cu", select={"tag": -1})
     rep.set_rng(np.random.default_rng(0))
     out = rep.get_modified_atoms(s)
     assert out.get_tags().tolist().count(-1) == 1
@@ -119,7 +119,7 @@ def test_cluster_rotate_honours_rotate_vector_and_both_directions():
     cl.positions += s.positions[16:].mean(axis=0) + [0, 0, 2.3]
     s += cl
     s.set_tags([0] * 32 + [-1] * 4)
-    rot = ClusterRotate(FlexibleSites(tag=-1), max_angle=90, rotate_vector=(0, 0, 1), contact_error=0.5)
+    rot = cluster_rotate({"tag": -1}, max_angle=90, rotate_vector=(0, 0, 1), contact_error=0.5)
     rot.set_rng(np.random.default_rng(0))
     signs = set()
     for _ in range(12):

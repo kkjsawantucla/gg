@@ -29,7 +29,7 @@ specification (importable, without instantiating it); in transformation files: t
 ``graph`` keys, named selections and references to them, selection keys, chemical elements, pattern
 labels in ``bonds`` / ``not_bonded`` / ``distances`` / ``expect`` / actions (labels created by ``add``
 included), action names, preset names and their arguments, modifier class names and constructor
-arguments, ``ModifierAdder`` references, composition windows, incompatible combinations (``rule``
+arguments, ``compose`` references, composition windows, incompatible combinations (``rule``
 with ``preset`` ...). Finally every modifier is built once (dry run) so errors raised by the classes
 themselves are reported too. Nothing is relaxed and no candidate is generated.
 

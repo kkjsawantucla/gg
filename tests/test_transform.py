@@ -7,7 +7,7 @@ from ase.build import add_adsorbate, fcc111
 from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 from gg.config import apply_modifier, build_modifiers
-from gg.modifiers import ModifierAdder
+from gg.transform.proposal import Compose
 from gg.selection import Context, connectivity_graph, ensure_ids
 from gg.transform import Pattern, Rule, TransformationError, TransformModifier
 
@@ -205,25 +205,23 @@ modifiers:
       pattern: {atoms: {O: O, H1: H, H2: H}, bonds: [[O, H1]], not_bonded: [[O, H2]], distances: [[O, H2, null, 4.5]]}
       actions: [{bond: {atom: H2, to: O}}]
   add_O:
-    type: Add
-    sites: {surface: substrate}
-    ads: O
-    surf_coord: [3]
-    surf_sym: [Cu]
-    ads_id: [O]
+    preset: add_fragment
+    species: O
+    denticity: 1
+    coordination: [3]
+    surface: {element: Cu, depth: 1}
   both:
-    type: ModifierAdder
-    modifiers: [add_O, water]
+    compose: [add_O, water]
 """
 
 
-def test_yaml_builds_transformations_and_historical_modifiers(tmp_path, wet):
+def test_yaml_builds_transformations_and_composites(tmp_path, wet):
     path = tmp_path / "mods.yaml"
     path.write_text(YAML)
     mods = build_modifiers(str(path))
     assert list(mods) == ["water", "add_O", "both"]
     assert isinstance(mods["water"], TransformModifier) and len(mods["water"].rules) == 2
-    assert mods["water"].weight == 2.0 and isinstance(mods["both"], ModifierAdder)
+    assert mods["water"].weight == 2.0 and isinstance(mods["both"], Compose)
     out = apply_modifier(wet, mods["both"], n=2, seed=3)
     assert len(out) == 2 and all(a.get_chemical_symbols().count("O") == 2 for a in out)
 

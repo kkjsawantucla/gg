@@ -5,7 +5,7 @@ from ase import Atoms
 from ase.build import add_adsorbate, fcc100, fcc111
 from ase.cluster import Octahedron
 from ase.constraints import FixAtoms
-from gg.modifiers import Rattle, Remove
+from gg.transform import desorb, rattle
 from gg.predefined_sites import FlexibleSites
 from gg.selection import (Context, SelectionSites, connectivity_graph, ensure_ids, exposure_depth,
                           index_of_ids, parse_selection, select)
@@ -105,14 +105,14 @@ def test_connectivity_graph_is_periodic():
 
 
 def test_selection_sites_drive_existing_modifiers(slab):
-    """SelectionSites plugs into the historical modifiers (Rattle, Remove)."""
+    """SelectionSites plugs into the historical modifiers (Rattle); fragment removal uses selections directly."""
     sites = SelectionSites({"surface": "substrate"}, named=NAMED, contact_error=0.2)
-    rat = Rattle(sites, stdev=0.05)
+    rat = rattle(0.05, select={"surface": "substrate"}, named=NAMED)
     rat.set_rng(np.random.default_rng(0))
     out = rat.get_modified_atoms(slab)
     moved = np.flatnonzero(np.linalg.norm(out.positions - slab.positions, axis=1) > 1e-9)
     assert set(moved) <= set(range(27, 36)) and len(moved) > 0
-    rem = Remove(SelectionSites("adsorbate", named=NAMED), "Cu")
+    rem = desorb("Cu", region="adsorbate", named=NAMED)
     rem.set_rng(np.random.default_rng(0))
     out = rem.get_modified_atoms(slab)  # only the adatom may go, never a substrate Cu
     assert len(out) == len(slab) - 1 and out.get_chemical_symbols().count("O") == 1

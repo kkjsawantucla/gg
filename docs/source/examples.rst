@@ -50,38 +50,41 @@ Define how to choose the surface atoms for modifications
 Define possible surface modifications allowed during basin hopping
     .. code-block:: python
 
-        # Build Modifiers for the system
-        from gg.modifiers import Add, Remove, Replace, ModifierAdder, ClusterRotate, ClusterTranslate, 
+        # Build Modifiers for the system (see examples/ZnO_Cu_cluster/run.py)
+        from gg.transform import adsorb, desorb, compose, replace, cluster_rotate, cluster_translate
+
+        def on(*elements):
+            return {"element": list(elements), "depth": 1}
 
         #Add, Remove, Swap O
-        addO = Add(FS2, "O", surf_coord=[2,3], ads_id = ["O"], surf_sym = ["Cu","Zn"], unique_method = "O")
-        remO = Remove(FS, "O", max_bond_ratio = 1.2, unique_method = "O")
-        swapO = ModifierAdder([addO,remO],unique_method = "O")
+        addO = adsorb("O", 1, [2, 3], on("Cu", "Zn"))
+        remO = desorb("O")
+        swapO = compose([addO, remO], unique_method="O")
 
         #Add, Remove, Swap H
-        addH = Add(FS2, "H", surf_coord=[1,2,3], ads_id = ["H"], surf_sym = ["Cu","O"], unique_method = "H")
-        remH = Remove(FS, "H", max_bond_ratio = 1.2, unique_method = "H")
-        swapH = ModifierAdder([addH,remH],unique_method = "H")
+        addH = adsorb("H", 1, [1, 2, 3], on("Cu", "O"))
+        remH = desorb("H")
+        swapH = compose([addH, remH], unique_method="H")
 
         #Rotate, Translate Clusters
-        clstr_rot = ClusterRotate(FS,contact_error=0.25,rotate_vector=(0,0,1),nmovie=2)
-        clstr_trans = ClusterTranslate(FS,contact_error=0.2,nmovie=2)
+        clstr_rot = cluster_rotate({"tag": -1}, contact_error=0.25, rotate_vector=(0,0,1), nmovie=2)
+        clstr_trans = cluster_translate({"tag": -1}, contact_error=0.2, nmovie=2)
 
-        #Add ZnOH
+        #Add ZnOH through Zn
         adsZnOH = read('POSCAR_ZnOH')
-        addZnOH = Add(FS2, adsZnOH, surf_coord=[2,3], ads_id = ["Zn"], surf_sym = ["Cu"], unique_method = "H")
+        addZnOH = adsorb(adsZnOH, 1, [2, 3], on("Cu"), anchors=[{"atom": "Zn"}])
 
         #Add, Remove OH
-        addOH = Add(FS2, "OH", surf_coord=[2,3], ads_id = ["O"], surf_sym = ["Cu","Zn"], unique_method = "H")
-        remOH = Remove(FS2, "OH", max_bond_ratio = 1.2, unique_method = "H")
+        addOH = adsorb("OH", 1, [2, 3], on("Cu", "Zn"))
+        remOH = desorb("OH")
 
         #Remove H2O
-        remH2O = Remove(FS, "H2O", max_bond_ratio = 1.2, unique_method = "H")
+        remH2O = desorb("H2O")
 
         #Move, Remove Zn
-        repl_Cu = Replace(FS2,to_del="Cu",with_replace="Zn", unique_method = "Zn")
-        remZn = Remove(FS, "Zn", max_bond_ratio = 1.2, unique_method = "Zn")
-        repl_Zn = Replace(FS2,to_del="Zn",with_replace="Cu", unique_method = "Zn")
+        repl_Cu = replace("Cu", "Zn")
+        remZn = desorb("Zn")
+        repl_Zn = replace("Zn", "Cu")
 
 Initialize the GCBH
     .. code-block:: python
@@ -155,11 +158,11 @@ Defining the surface
 Defining the addH2O modifier
     .. code-block:: python
 
-        from gg.modifiers import Add, ModifierAdder
+        from gg.transform import adsorb, compose
 
-        addH = Add(ss,"H",1,ads_id="H",surf_sym=["O"],print_movie=True,unique=True,unique_method="H")
-        addOH = Add(ss,"OH",1,ads_id="O",surf_sym=["Al", "Si"],print_movie=True,unique=True,unique_method="H")
-        addH2O = ModifierAdder([addOH, addH],print_movie=True,unique=True,max_bond=2,unique_method="H")
+        addH = adsorb("H", 1, [1], {"element": "O", "depth": 1}, print_movie=True, unique=True)
+        addOH = adsorb("OH", 1, [1], {"element": ["Al", "Si"], "depth": 1}, print_movie=True, unique=True)
+        addH2O = compose([addOH, addH],print_movie=True,unique=True,max_bond=2,unique_method="H")
 
 Reading POSCAR and applying add modifier
     .. code-block:: python

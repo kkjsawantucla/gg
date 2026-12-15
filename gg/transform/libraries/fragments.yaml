@@ -1,0 +1,142 @@
+# Molecular fragment adsorption, desorption, diffusion and re-anchoring (GG 0.9). Bundled library: bundled:fragments
+# Every rule is parameterised by the *species* (a name, or a mapping with atoms/positions/anchors/labels):
+# there is one rule per kind of transformation, not one per molecule.
+#
+# Inverse relationships are FORMAL (the rule that undoes the composition/graph change). They are not exact
+# geometric reversibility: adsorption samples a placement, desorption deletes whichever instance matches.
+library: {name: fragments, version: "1.0", doc: "Multi-anchor fragment placement and anchor-aware transformations"}
+rules:
+  fragment_adsorption:
+    version: "1.0"
+    doc: Place a fragment on the surface; its anchors (1..N) bind to adsorption sites of the given coordinations.
+    parameters:
+      species: {doc: fragment name or definition}
+      denticity: {default: [1, 2], doc: number of binding anchors (int or list)}
+      coordination: {default: [1, 2, 3], doc: site coordinations accepted for every anchor}
+      surface: {default: {surface: all}, doc: selection of the atoms that form the sites}
+      orientation: {default: up, doc: "up | sampled | random"}
+    inverse: fragment_desorption
+    provenance: {source: "GG 0.9 bundled library"}
+    rule:
+      actions:
+        - add_fragment:
+            species: "${species}"
+            denticity: "${denticity}"
+            site: {coordination: "${coordination}", surface: "${surface}"}
+            placement: {geometry: rigid, orientation: "${orientation}"}
+  fragment_desorption:
+    version: "1.0"
+    doc: Remove one adsorbed instance of the fragment (external neighbours restricted to the substrate).
+    parameters:
+      species: {doc: fragment name or definition}
+      max_external: {default: 6, doc: maximum number of bonded atoms outside the fragment}
+    inverse: fragment_adsorption
+    provenance: {source: "GG 0.9 bundled library"}
+    rule:
+      pattern: {fragment: {species: "${species}", external: {max: "${max_external}"}}}
+      actions: [{remove_fragment: {select: one, kind: adsorbate}}]
+  monodentate_adsorption:
+    version: "1.0"
+    doc: Fragment adsorption through exactly one anchor atom.
+    parameters:
+      species: {doc: fragment}
+      coordination: {default: [1, 2, 3]}
+      surface: {default: {surface: all}}
+    inverse: fragment_desorption
+    provenance: {source: "GG 0.9 bundled library"}
+    rule:
+      actions: [{add_fragment: {species: "${species}", denticity: 1, site: {coordination: "${coordination}", surface: "${surface}"}}}]
+  bidentate_adsorption:
+    version: "1.0"
+    doc: Fragment adsorption through exactly two anchors (axis alignment, free roll about the anchor axis).
+    parameters:
+      species: {doc: fragment}
+      coordination: {default: [1, 2]}
+      surface: {default: {surface: all}}
+      orientation: {default: up}
+    inverse: fragment_desorption
+    provenance: {source: "GG 0.9 bundled library"}
+    rule:
+      actions: [{add_fragment: {species: "${species}", denticity: 2, site: {coordination: "${coordination}", surface: "${surface}"},
+                                placement: {orientation: "${orientation}"}}}]
+  multidentate_adsorption:
+    version: "1.0"
+    doc: Fragment adsorption through n >= 3 anchors (Kabsch least-squares alignment, residual-limited).
+    parameters:
+      species: {doc: fragment}
+      denticity: {default: 3}
+      coordination: {default: [1, 2]}
+      surface: {default: {surface: all}}
+      max_residual: {default: 0.75, doc: maximum anchor RMS residual (Angstrom)}
+    inverse: fragment_desorption
+    provenance: {source: "GG 0.9 bundled library"}
+    rule:
+      actions: [{add_fragment: {species: "${species}", denticity: "${denticity}",
+                                site: {coordination: "${coordination}", surface: "${surface}"},
+                                placement: {max_residual: "${max_residual}", sampling: dfs}}}]
+  fragment_diffusion:
+    version: "1.0"
+    doc: Move an adsorbed fragment to another site assignment (same molecule, same atom ids); denticity may change.
+    parameters:
+      species: {doc: fragment}
+      denticity: {default: null, doc: "null: keep the current denticity"}
+      coordination: {default: [1, 2, 3]}
+      surface: {default: {surface: all}}
+    inverse: self
+    provenance: {source: "GG 0.9 bundled library", note: "a proposal generator, not a diffusion barrier or path"}
+    rule:
+      pattern: {fragment: {species: "${species}"}}
+      actions: [{move_fragment: {denticity: "${denticity}", site: {coordination: "${coordination}", surface: "${surface}"}}}]
+  anchor_exchange:
+    version: "1.0"
+    doc: Keep the `retain` anchors on their sites and re-bind the others (same denticity unless given).
+    parameters:
+      species: {doc: fragment}
+      retain: {doc: labels of anchor atoms that stay}
+      denticity: {default: 2}
+      coordination: {default: [1, 2]}
+      surface: {default: {surface: all}}
+    inverse: self
+    provenance: {source: "GG 0.9 bundled library"}
+    rule:
+      pattern: {fragment: {species: "${species}"}}
+      actions: [{reanchor_fragment: {retain: "${retain}", denticity: "${denticity}",
+                                     site: {coordination: "${coordination}", surface: "${surface}"}}}]
+  adsorption_mode_change:
+    version: "1.0"
+    doc: Change the adsorption mode (mono <-> bi <-> tri) of an adsorbed fragment without deleting it.
+    parameters:
+      species: {doc: fragment}
+      denticity: {doc: target number of binding anchors}
+      coordination: {default: [1, 2, 3]}
+      surface: {default: {surface: all}}
+    inverse: self
+    provenance: {source: "GG 0.9 bundled library", note: "formal inverse: the opposite mode change; not an exact geometric reversal"}
+    rule:
+      pattern: {fragment: {species: "${species}"}}
+      actions: [{reanchor_fragment: {denticity: "${denticity}", site: {coordination: "${coordination}", surface: "${surface}"}}}]
+  fragment_deposition:
+    version: "1.0"
+    doc: Deposit a (possibly multi-atom) fragment from a reservoir onto any exposed surface or cluster.
+    parameters:
+      species: {doc: fragment}
+      denticity: {default: [1, 2, 3]}
+      surface: {default: {surface: all}}
+    inverse: fragment_desorption
+    provenance: {source: "GG 0.9 bundled library"}
+    rule:
+      actions: [{add_fragment: {species: "${species}", denticity: "${denticity}", tag: -1,
+                                site: {coordination: [1, 2, 3], surface: "${surface}"}}}]
+  cluster_growth:
+    version: "1.0"
+    doc: Grow a cluster by adding a fragment (e.g. a metal atom or MxOy unit) on its bridge / hollow sites.
+    parameters:
+      species: {doc: fragment, e.g. a metal element}
+      denticity: {default: 1}
+      coordination: {default: [2, 3]}
+      surface: {default: {surface: all}}
+    inverse: fragment_desorption
+    provenance: {source: "GG 0.9 bundled library"}
+    rule:
+      actions: [{add_fragment: {species: "${species}", denticity: "${denticity}", tag: -1,
+                                site: {coordination: "${coordination}", surface: "${surface}"}}}]

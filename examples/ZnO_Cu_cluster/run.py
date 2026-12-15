@@ -1,5 +1,4 @@
 from gg.gcbh import Gcbh
-from gg.predefined_sites import FlexibleSites
 from ase.io import read
 from mace.calculators import mace_mp
 
@@ -11,46 +10,49 @@ for a in atoms:
     if a.symbol in ['Zn','O','H']:
         a.tag=-1
 
-FS = FlexibleSites(tag=-1)
-FS2 = FlexibleSites(constraints=True,com=0.75)
 
-# Build Modifiers for the system
-from gg.modifiers import ClusterRotate, ClusterTranslate, Add, Remove, ModifierAdder, Replace
+# Build Modifiers for the system (fragment placement / removal through the unified transformation engine)
+from gg.transform import adsorb, desorb, compose, replace, cluster_rotate, cluster_translate
+from ase.io import read as read_atoms
+
+def on(*elements):
+    """Exposed atoms of the given elements (free atoms; constrained ones are never touched)."""
+    return {"element": list(elements), "depth": 1}
 
 #Add,Remove,Swap O
-addO = Add(FS2, "O", surf_coord=[2,3], ads_id = ["O"], surf_sym = ["Cu","Zn"], unique_method = "O")
-remO = Remove(FS, "O", max_bond_ratio = 1.2, unique_method = "O")
-swapO = ModifierAdder([addO,remO],unique_method = "O")
+addO = adsorb("O", 1, [2, 3], on("Cu", "Zn"))
+remO = desorb("O")
+swapO = compose([addO, remO], unique_method="O")
 
 #Add,Remove,Swap H
-addH = Add(FS2, "H", surf_coord=[1,2,3], ads_id = ["H"], surf_sym = ["Cu","O"], unique_method = "H")
-remH = Remove(FS, "H", max_bond_ratio = 1.2, unique_method = "H")
-swapH = ModifierAdder([addH,remH],unique_method = "H")
+addH = adsorb("H", 1, [1, 2, 3], on("Cu", "O"))
+remH = desorb("H")
+swapH = compose([addH, remH], unique_method="H")
 
 #Rotate, Translate Clusters
-clstr_rot = ClusterRotate(FS,contact_error=0.25,rotate_vector=(0,0,1),nmovie=2)
-clstr_trans = ClusterTranslate(FS,contact_error=0.2,nmovie=2)
+clstr_rot = cluster_rotate({"tag": -1}, contact_error=0.25, rotate_vector=(0,0,1), nmovie=2)
+clstr_trans = cluster_translate({"tag": -1}, contact_error=0.2, nmovie=2)
 
-#Add ZnOH
-adsZnOH = read('POSCAR_ZnOH')
-addZnOH = Add(FS2, adsZnOH, surf_coord=[2,3], ads_id = ["Zn"], surf_sym = ["Cu"], unique_method = "H")
+#Add ZnOH, anchored through Zn
+adsZnOH = read_atoms('POSCAR_ZnOH')
+addZnOH = adsorb(adsZnOH, 1, [2, 3], on("Cu"), anchors=[{"atom": "Zn"}])
 
 #Add, Remove OH
-addOH = Add(FS2, "OH", surf_coord=[2,3], ads_id = ["O"], surf_sym = ["Cu","Zn"], unique_method = "H")
-remOH = Remove(FS2, "OH", max_bond_ratio = 1.2, unique_method = "H")
+addOH = adsorb("OH", 1, [2, 3], on("Cu", "Zn"))
+remOH = desorb("OH")
 
 #Remove H2O
-remH2O = Remove(FS, "H2O", max_bond_ratio = 1.2, unique_method = "H")
+remH2O = desorb("H2O")
 
-#Add, Remove, Swap Formate
-addHCOO = Add(FS2, "HCOO", surf_coord=[1,2,3], ads_id = ["O"], surf_sym = ["Cu","Zn"], unique_method = "C")
-remHCOO = Remove(FS, "HCOO", max_bond_ratio = 1.2, unique_method = "C")
-swapHCOO = ModifierAdder([addHCOO,remHCOO],unique_method = "C")
+#Add, Remove, Swap Formate (bidentate through both O)
+addHCOO = adsorb("HCOO", 2, [1, 2, 3], on("Cu", "Zn"))
+remHCOO = desorb("HCOO")
+swapHCOO = compose([addHCOO, remHCOO], unique_method="C")
 
 #Move, Remove Zn
-repl_Cu = Replace(FS2,to_del="Cu",with_replace="Zn", unique_method = "Zn")
-remZn = Remove(FS, "Zn", max_bond_ratio = 1.2, unique_method = "Zn")
-repl_Zn = Replace(FS2,to_del="Zn",with_replace="Cu", unique_method = "Zn")
+repl_Cu = replace("Cu", "Zn")
+remZn = desorb("Zn")
+repl_Zn = replace("Zn", "Cu")
 
 G = Gcbh(atoms,config_file='input.yaml',restart=True)
 G.add_modifier(addO,'Add O')

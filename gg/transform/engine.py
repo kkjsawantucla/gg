@@ -42,7 +42,7 @@ import numpy as np
 from ase import Atoms
 from ase.data import covalent_radii
 from ase.geometry import get_distances, minkowski_reduce
-from gg.modifiers.modifiers import ParentModifier
+from gg.transform.proposal import ParentModifier
 from gg.reference import ReferenceError, get_ref_coeff  # pylint: disable=redefined-builtin
 from gg.selection import Context, ensure_ids, index_of_ids, lattice_direction, mic_vectors
 from gg.transform.patterns import Pattern
@@ -53,6 +53,10 @@ from gg.utils_graph import get_unique_atoms
 
 class TransformationError(NoReasonableStructureFound):
     """The transformation cannot produce a valid candidate here (not an energetic judgement)."""
+
+
+class PlacementsExhausted(TransformationError):
+    """Enumeration of the placements of a fragment action has reached its end."""
 
 
 # ----------------------------------------------------------------------------- working state
@@ -66,6 +70,9 @@ class _State:
         self.protected = protected  # persistent ids that actions may not change
         self.labels = {lab: int(ids[i]) for lab, i in match.items()}
         self.changed, self.removed, self.added = set(), set(), set()
+        self.records = []  # molecular provenance of fragment actions (see gg.transform.molecular)
+        self.skipped_overlaps = 0
+        self.variant = None  # index of the placement to build (exhaustive enumeration), None: sample
         self._ctx = None
 
     def invalidate(self):
@@ -182,16 +189,38 @@ def _replace(state: _State, arg, rng):
 
 @register_action("swap")
 def _swap(state: _State, arg, rng):
+    """Exchange two atoms: ``[A, B]``, a list of pairs, or ``{atoms: [A, B], accommodate: true}`` where the atom of
+    the larger element is then moved along its free normal until its bonds to its neighbours have the bond length
+    sum of covalent radii (as the former ``Swap`` modifier)."""
+    accommodate = False
+    if isinstance(arg, dict):
+        accommodate, arg = bool(arg.get("accommodate", False)), arg["atoms"]
     pairs = [arg] if isinstance(arg[0], str) else arg
     pos = state.atoms.positions
+    moved = []
     for a, b in pairs:
         i, j = state.index(a), state.index(b)
         if state.atoms[i].symbol == state.atoms[j].symbol:
             raise TransformationError("swapping two atoms of the same element changes nothing")
         pos[[i, j]] = pos[[j, i]]
         state.mark([i, j])
+        moved.append((i, j))
     state.atoms.positions = pos
     state.invalidate()
+    if accommodate:
+        for i, j in moved:
+            r = covalent_radii[state.atoms.numbers]
+            big = i if r[i] >= r[j] else j
+            ctx = state.ctx()
+            nbrs = list(ctx.graph.neighbors(big))
+            if not nbrs:
+                continue
+            d = np.linalg.norm(mic_vectors(state.atoms, state.atoms.positions[big], state.atoms.positions[nbrs]), axis=1)
+            offset = float(np.mean(r[nbrs] + r[big] - d))
+            new = state.atoms.positions
+            new[big] = new[big] + free_direction(ctx, [big]) * offset
+            state.atoms.positions = new
+            state.invalidate()
 
 
 def _pick(positions, rng, what):
@@ -426,7 +455,7 @@ def _rattle(state: _State, arg, rng):
     idx = state.targets(arg)
     if not idx:
         raise TransformationError("nothing to rattle")
-    disp = rng.normal(0.0, float(arg.get("stdev", 0.1)), (len(idx), 3))
+    disp = rng.normal(0.0, float(arg.get("stdev", 0.1)) * getattr(state.rule, "rattle_scale", 1.0), (len(idx), 3))
     disp *= np.asarray(arg.get("axes", [1, 1, 1]), float)
     pos = state.atoms.positions
     pos[idx] += disp
@@ -473,7 +502,8 @@ def _counts(atoms: Atoms) -> dict:
 
 # ----------------------------------------------------------------------------- rule
 _RULE_KEYS = {"pattern", "actions", "expect", "composition", "protect", "contact_error", "max_matches",
-              "max_attempts", "name", "chemical_potential", "substrate_elements", "repeat", "max_search"}
+              "max_attempts", "name", "chemical_potential", "substrate_elements", "repeat", "max_search", "max_variants",
+              "samples"}
 
 
 class Rule:
@@ -544,23 +574,31 @@ class Rule:
         candidate is then fully determined by the match (finite, exactly enumerable)."""
         return all(name in DISCRETE_ACTIONS for name, _ in self.actions)
 
+    @property
+    def enumerates_placements(self) -> bool:
+        """True if the rule contains a fragment action with several placements per match."""
+        return any(n in ("add_fragment", "move_fragment", "reanchor_fragment") for n, _ in self.actions)
+
     def apply(self, atoms: Atoms, match: dict, rng: np.random.Generator) -> Atoms:
         """New structure from ``atoms`` (not modified) and one pattern match; raises
         :class:`TransformationError` if the candidate is invalid."""
         return self.apply_traced(atoms, match, rng)[0]
 
-    def apply_traced(self, atoms: Atoms, match: dict, rng: np.random.Generator):
-        """:meth:`apply` plus the change record ``{changed, removed, added, labels}`` (persistent
-        ids; ``labels`` maps pattern / added labels to ids)."""
+    def apply_traced(self, atoms: Atoms, match: dict, rng: np.random.Generator, variant: Optional[int] = None):
+        """:meth:`apply` plus the change record ``{changed, removed, added, labels, molecular}``
+        (persistent ids; ``labels`` maps pattern / added labels to ids; ``molecular`` lists the
+        fragment-action records: fragment, anchors, sites, images, residuals)."""
         work = custom_copy(atoms)
         ensure_ids(work)
         before = {int(i): (n, p) for i, n, p in zip(work.arrays["gg_id"], work.numbers, work.positions)}
         protected = set(int(i) for i in work.arrays["gg_id"][self.context(work).indices(self.protect)]) \
             if self.protect else set()
         state = _State(work, self, match, frozenset(protected))
+        state.variant = variant
         for name, arg in self.actions:
             ACTIONS[name](state, arg, rng)
         self._validate(state, before, protected, atoms)
+        self.last_molecular = list(state.records)
         moved = [i for i, aid in enumerate(work.arrays["gg_id"]) if int(aid) in state.changed]
         if moved and np.any(work.pbc):  # wrap only atoms that moved; the rest stays bit-identical
             pos = work.positions
@@ -570,7 +608,7 @@ class Rule:
             work.positions = pos
         changes = {"changed": sorted(state.changed - state.added - state.removed),
                    "removed": sorted(state.removed), "added": sorted(state.added - state.removed),
-                   "labels": dict(state.labels)}
+                   "labels": dict(state.labels), "molecular": list(state.records)}
         return work, changes
 
     def _validate(self, state: _State, before: dict, protected: set, original: Atoms):
@@ -627,7 +665,7 @@ class TransformModifier(ParentModifier):
         max_bond_ratio (float): connectivity criterion (see :mod:`gg.selection`).
         max_bond (float): connectivity criterion (see :mod:`gg.selection`).
         weight (float): modifier weight for ``Gcbh``.
-        seed (int): private random stream (see :class:`~gg.modifiers.modifiers.ParentModifier`).
+        seed (int): private random stream (see :class:`~gg.transform.proposal.ParentModifier`).
         print_movie (bool): return one candidate per match (all rules) instead of one random one.
         unique (bool): with ``print_movie``, keep only graph-unique candidates.
         graph_filter (bool): whether ``Gcbh`` may discard proposals whose graph was visited.
@@ -654,6 +692,24 @@ class TransformModifier(ParentModifier):
         self.print_movie = print_movie
         self.unique = unique
         self._graph_filter = graph_filter
+
+    def _rattles(self) -> list:
+        return [arg for r in self.rules for name, arg in r.actions if name == "rattle"]
+
+    @property
+    def stdev(self) -> float:
+        """Rattle amplitude (A) of a rattle modifier (``Gcbh`` scales it with ``stagnation.rattle_scale``); modifiers
+        without a rattle action have no such attribute. Scaling does not change the rule definition or its hash."""
+        args = self._rattles()
+        if not args:
+            raise AttributeError("stdev")
+        return float(args[0].get("stdev", 0.1)) * getattr(self.rules[0], "rattle_scale", 1.0)
+
+    @stdev.setter
+    def stdev(self, value: float):
+        base = float(self._rattles()[0].get("stdev", 0.1))
+        for r in self.rules:
+            r.rattle_scale = float(value) / base
 
     @property
     def graph_filter(self) -> bool:
@@ -683,7 +739,9 @@ class TransformModifier(ParentModifier):
                 reasons.append(f"{rule.name}: {exc}")
                 continue
             ids = ensure_ids(atoms)
-            self.last_proposal = {"rule": rule.name, "match": {k: int(ids[v]) for k, v in match.items()},
+            self.last_proposal = {"rule": rule.name, "rule_hash": rule.hash,
+                                  "match": {k: int(ids[v]) for k, v in match.items()},
+                                  "molecular": getattr(rule, "last_molecular", []),
                                   "match_index": {k: int(v) for k, v in match.items()},
                                   "lazy": bool(lazy), "rejected": list(reasons)}
             return out
@@ -728,10 +786,22 @@ class TransformModifier(ParentModifier):
         for rule in self.rules:
             matches, _ = rule.matches(self.atoms)
             for match in matches:
-                try:
-                    movie.append(self._apply_repeated(rule, self.atoms, match))
-                except TransformationError:
+                if rule.enumerates_placements and rule.n_repeat(self.rng) == 1:
+                    # every placement of the fragment action, not one random draw
+                    rule.enum_cache = {}
+                    for k in range(int(rule.spec.get("max_variants", 100000))):
+                        try:
+                            movie.append(rule.apply_traced(self.atoms, match, self.rng, variant=k)[0])
+                        except PlacementsExhausted:
+                            break
+                        except TransformationError:
+                            continue
                     continue
+                for _ in range(int(rule.spec.get("samples", 1))):  # stochastic moves: several independent draws
+                    try:
+                        movie.append(self._apply_repeated(rule, self.atoms, match))
+                    except TransformationError:
+                        continue
         if not movie:
             raise TransformationError("no valid candidate")
         if self.unique:

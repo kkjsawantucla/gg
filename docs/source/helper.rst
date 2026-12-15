@@ -46,19 +46,19 @@ Using ``vib_corrections``
 You can pass ``vib_corrections`` to include approximate vibrational free-energy
 corrections for adsorbates while constructing phase entries. The value should be
 a dictionary mapping species labels (for example ``"OH"`` or ``"H"``) to configured
-modifier Remove objects.
+``desorb`` modifiers.
 
 Example:
 
 .. code-block:: python
 
-    from gg.modifiers import Remove
+    from gg.transform import desorb
     from gg.predefined_sites import FlexibleSites
 
     # Build Remove Modifiers to identify specific moeities on the surface
     FS2 = FlexibleSites(constraints=True, com=0.75)
-    vibOH = Remove(FS2, "OH", weight=0.20)
-    vibH = Remove(FS2, "H", weight=0.15)
+    vibOH = desorb("OH", weight=0.20)
+    vibH = desorb("H", weight=0.15)
 
     # Pass the Modifiers as a dictionary for each moeity. It will be parsed in order.
     from gg.phase_diag import plot_phase_diagram_from_run

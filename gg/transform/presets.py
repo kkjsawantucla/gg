@@ -368,3 +368,94 @@ def island_growth(element, select=None, max_distance=3.2, hop_distance=8.0, extr
                far={"atom": "X", "max": 1.0})
     return _rule(f"{element} island growth", {"atoms": {"X": _atom(element, select), "Y": _atom(element, select)}},
                  [{"move": {"atom": "X", "to": to}}], extra, composition={"conserve": True})
+
+
+# ----------------------------------------------------------------------------- molecular fragments (0.9)
+def _species(species):
+    """Plain definition of a fragment given as Fragment / Atoms (names and mappings pass through)."""
+    from ase import Atoms  # pylint: disable=import-outside-toplevel
+    from gg.transform.fragments import Fragment  # pylint: disable=import-outside-toplevel
+    return Fragment.coerce(species).to_spec() if isinstance(species, (Fragment, Atoms)) else species
+
+
+@register_preset("add_fragment")
+def add_fragment_preset(species, denticity=None, coordination=(1, 2, 3), surface=None, anchors=None, tag=-1,
+                        placement=None, height=None, extra=None):
+    """Place a molecular fragment (any element is a one-atom fragment) through ``denticity`` anchors on sites of
+    ``coordination`` of the ``surface`` selection (default: exposed atoms). Grand canonical."""
+    arg = {"species": _species(species), "tag": tag, "site": {"coordination": list(coordination)}}
+    if surface is not None:
+        arg["site"]["surface"] = surface
+    if height is not None:
+        arg["site"]["height"] = height
+    if denticity is not None:
+        arg["denticity"] = denticity
+    if anchors is not None:
+        arg["anchors"] = anchors
+    if placement:
+        arg["placement"] = placement
+    name = species if isinstance(species, str) else "fragment"
+    return _rule(f"add {name}", {"atoms": {}}, [{"add_fragment": arg}], extra)
+
+
+@register_preset("remove_fragment")
+def remove_fragment_preset(species, external=None, region=None, select="one", overlap="error", extra=None):
+    """Remove an instance of a fragment (``select: one`` | ``all``); ``external``: ``{allow, forbid, max}``
+    restrictions on bonded atoms outside the fragment (the former ``allow_external_symbols`` /
+    ``max_external_neighbors``). Grand canonical."""
+    frag = {"species": _species(species)}
+    if external:
+        frag["external"] = external
+    if region is not None:
+        frag["region"] = region
+    name = species if isinstance(species, str) else "fragment"
+    return _rule(f"remove {name}", {"fragment": frag},
+                 [{"remove_fragment": {"select": select, "overlap": overlap}}], extra)
+
+
+# ----------------------------------------------------------------------------- former gg.modifiers (0.9)
+def _specs(modifier):
+    return [r.spec for r in modifier.rules]
+
+
+@register_preset("replace")
+def replace_preset(to_del, with_replace, select=None):
+    """Replace instances of one species by another (element change in place for single atoms)."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.replace(to_del, with_replace, select))
+
+
+@register_preset("swap")
+def swap_preset(symbols=None, indices=None, select=None, accommodate=True):
+    """Exchange two atoms of different elements (a random pair of ``symbols``) or the two ``indices``."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.swap(symbols, indices, select, accommodate))
+
+
+@register_preset("rattle")
+def rattle_preset(stdev=0.01, select=None):
+    """Gaussian displacement of the selected free atoms."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.rattle(stdev, select))
+
+
+@register_preset("translate")
+def translate_preset(translate_axes=(True, True, True), max_translate=(0.2, 0.2, 0.2), element=None, pick_random=False,
+                     select=None):
+    """Rigid translation of the selected atoms (or one random atom)."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.translate(translate_axes, max_translate, element, pick_random, select))
+
+
+@register_preset("cluster_translate")
+def cluster_translate_preset(select, max_displace=5.0, allowed_direction=(True, True, False), nmovie=1, contact_error=0.2):
+    """Translate a cluster and re-seat it on its support."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.cluster_translate(select, max_displace, allowed_direction, nmovie, contact_error))
+
+
+@register_preset("cluster_rotate")
+def cluster_rotate_preset(select, max_angle=180.0, rotate_vector=None, nmovie=1, contact_error=0.2):
+    """Rotate a cluster about its support normal (or ``rotate_vector``)."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.cluster_rotate(select, max_angle, rotate_vector, nmovie, contact_error))

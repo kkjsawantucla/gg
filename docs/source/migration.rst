@@ -1,3 +1,37 @@
+Migration notes (0.9)
+=====================
+
+* New: ``gg.transform.fragments`` / ``multianchor`` / ``molecular``, ``gg.molecular_network``, ``bundled:fragments``
+  (see :doc:`molecular_placement`). Rule hashes of existing rules are unchanged; the bundled ``desorption`` rule is
+  version 1.1 (it now enforces the documented "no bond to the same element" restriction).
+* ``Gcbh.add_delete_gas`` no longer builds ``Remove`` modifiers: ``Gcbh.remove_gas_inst`` holds
+  ``{fragment, external, max_bond}`` entries and deletion goes through fragment matching. Overlapping matches are not
+  merged any more (a disjoint subset is deleted and the rest logged); previously their union was deleted.
+* ``Rule.apply_traced`` change records have a ``molecular`` list; grammar events carry ``molecular``.
+* **Retired:** ``gg.modifiers.Add``, ``AddBi`` and ``Remove`` (module ``gg.modifiers.add`` is gone; ``gg.utils_add``
+  keeps only ``generate_surf_sites``, ``draw_one`` and ``minimum_image_distance``). Replacements: ``gg.transform.adsorb`` /
+  ``desorb`` (Python), ``preset: add_fragment`` / ``remove_fragment`` (YAML, replaces ``type: Add`` / ``Remove``), the
+  ``add_fragment`` / ``remove_fragment`` actions, and the ``add_mono`` / ``add_bi`` scripts (same flags except
+  ``-norm_meth``, ``-un_meth``, ``-un_deg``, ``-ads_err`` now a relative site-distance tolerance). Argument table in
+  :doc:`modifiers`. ``lazy`` / ``unique_method`` / ``normal_method`` / ``ads_dist`` / ``ads_rotate`` have no equivalent:
+  sampling is lazy by construction, heights follow ``site.height`` / the bond rule, orientation is ``placement.orientation``.
+  Candidate sets differ from 0.8 where 0.8 was wrong (see :doc:`molecular_placement`).
+* **The ``gg.modifiers`` package is gone.** ``ParentModifier`` lives in :mod:`gg.transform.proposal`; ``Replace``, ``Swap``,
+  ``Rattle``, ``Translate``, ``ClusterRotate``, ``ClusterTranslate`` and ``ModifierAdder`` are the ``TransformModifier``
+  factories ``replace``, ``swap``, ``rattle``, ``translate``, ``cluster_rotate``, ``cluster_translate`` and ``compose``
+  (:class:`~gg.transform.proposal.Compose`) in :mod:`gg.transform`; YAML: the presets of the same names and ``compose: [names]``
+  instead of ``type: ModifierAdder``. ``Sites`` objects are replaced by ``select`` (a selection; default: all free atoms).
+  Differences: ``Swap`` selects atoms through the selection (``com`` filters have no equivalent; ``{depth: 1}`` is the exposed
+  layer) and accommodates the larger atom along its free normal as before; ``Replace`` of one atom by one atom changes the
+  element in place (same atom id), molecule replacement is centred on the old molecule; ``lazy`` / ``unique_method`` /
+  ``unique_depth`` on the individual moves are gone (a random match is drawn and only it is built;
+  ``compose`` and ``print_movie`` keep ``unique_method``). Counts of ``print_movie`` candidates therefore differ from 0.8
+  (e.g. the Au/Cu swap example: 5 -> 4 unique structures).
+* ``TransformModifier`` of a rattle rule has ``stdev`` (``stagnation.rattle_scale`` still works; scaling does not change the
+  rule hash).
+* ``TransformModifier(print_movie=True)`` now enumerates every placement of a fragment action (not one random draw per
+  match); ``max_variants`` bounds it.
+
 Migration notes (0.8)
 =====================
 

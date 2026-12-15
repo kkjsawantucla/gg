@@ -649,7 +649,7 @@ def select(atoms: Atoms, spec, named: Optional[dict] = None, **kw) -> list:
 
 class SelectionSites(Sites):
     """A :class:`gg.sites.Sites` driven by a selection specification, so every existing modifier
-    (``Add``, ``Remove``, ``Swap``, ``Rattle``, ``ClusterRotate`` ...) can use the selection language.
+    (``Swap``, ``Replace``, ``Rattle``, ``ClusterRotate`` ...) can use the selection language.
 
     Example::
 

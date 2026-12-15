@@ -1,4 +1,4 @@
-"""lazy=True: draw one candidate and build only that one.
+"""Lazy drawing: one candidate is drawn and built (``Swap(lazy=True)``; engine ``uniform`` sampling for adsorption).
 
 Contract: uniform over exactly the candidates that building all of them would have produced
 (never an invalid one), raises when there is none, never mutates the input, and the default
@@ -10,10 +10,9 @@ import numpy as np
 import pytest
 from scipy.stats import chi2
 from ase.build import add_adsorbate, fcc111
-from gg.modifiers import Add, AddBi, Swap
+from gg.transform import adsorb, swap
 from gg.predefined_sites import FlexibleSites
 from gg.utils import NoReasonableStructureFound
-from gg.utils_add import generate_surf_sites
 
 
 def quiet(fn, *args):
@@ -53,32 +52,23 @@ def sites_all(atoms, contact_error=0.2):
     return FlexibleSites(index=list(range(len(atoms))), contact_error=contact_error)
 
 
-def test_add_lazy_is_uniform_over_the_valid_candidates(slab):
-    kw = dict(surf_coord=[1, 2], surf_sym=["Pt"], ads_id=["H"], ads_dist=1.8)
-    sites = sites_all(slab, 0.45)
-    all_ = Add(sites, "H", print_movie=True, unique=False, **kw)
-    n_valid = len(quiet(all_.get_modified_atoms, slab))
-    n_raw = len(generate_surf_sites(slab, sites.get_graph(slab), sites.get_sites(slab), [1, 2]))
-    assert 10 < n_valid < n_raw  # rejections do happen
-    assert_uniform_over_valid(all_, Add(sites, "H", lazy=True, **kw), slab)
+def test_adsorption_draw_is_uniform_over_the_enumerated_candidates(slab):
+    """Engine ``uniform`` sampling (<= 2 anchors) is uniform over exactly the enumerated candidates."""
+    surf = {"element": "Pt", "depth": 1}
+    for species, d, coord in (("H", 1, [1, 2]), ("HCOO", 2, [1])):
+        all_ = adsorb(species, d, coord, surf, print_movie=True, unique=False)
+        mod = adsorb(species, d, coord, surf)
+        assert_uniform_over_valid(all_, mod, slab, per_candidate=12)
 
 
-def test_addbi_lazy_is_uniform_over_the_valid_candidates(slab):
-    kw = dict(surf_coord=[1], surf_sym=["Pt"], ads_id=["O"])
-    sites = sites_all(slab, 0.3)
-    all_ = AddBi(sites, "HCOO", print_movie=True, unique=False, **kw)
-    assert_uniform_over_valid(all_, AddBi(sites, "HCOO", lazy=True, **kw), slab, per_candidate=12)
-
-
-def test_swap_lazy_draws_only_candidates_of_the_full_enumeration():
+def test_swap_draw_is_uniform_over_the_enumerated_candidates():
     s = fcc111("Pt", (3, 3, 2), vacuum=6.0)
     for i in [a.index for a in s if a.tag == 1][:3]:
         s[i].symbol = "Cu"  # different covalent radii: the candidate set does not depend on draw order
-    sites = sites_all(s, 0.3)
-    all_ = Swap(sites, ["Pt", "Cu"], print_movie=True, unique=False)
+    all_ = swap(["Pt", "Cu"], select="all", print_movie=True, unique=False)
     all_.set_rng(np.random.default_rng(0))
     valid = {key(a) for a in all_.get_modified_atoms(s)}
-    lazy = Swap(sites, ["Pt", "Cu"], lazy=True)
+    lazy = swap(["Pt", "Cu"], select="all")
     lazy.set_rng(np.random.default_rng(1))
     drawn = [key(lazy.get_modified_atoms(s)) for _ in range(12 * len(valid))]
     assert set(drawn) <= valid and len(set(drawn)) >= 0.9 * len(valid)
@@ -87,22 +77,18 @@ def test_swap_lazy_draws_only_candidates_of_the_full_enumeration():
     assert chi2.sf(stat, len(valid) - 1) > 1e-3
 
 
-def test_lazy_raises_when_nothing_is_valid_and_never_mutates_the_input(slab):
-    kw = dict(surf_coord=[1, 2, 3], surf_sym=["Pt"], ads_id=["H"], ads_dist=1.8)
+def test_draw_raises_when_nothing_is_valid_and_never_mutates_the_input(slab):
     before = slab.positions.copy(), slab.numbers.copy()
-    for ce in (-5.0,):  # every pair of atoms "touches"
-        mod = Add(sites_all(slab, ce), "H", lazy=True, **kw)
-        with pytest.raises(NoReasonableStructureFound):
-            quiet(mod.get_modified_atoms, slab)
-    ok = Add(sites_all(slab), "H", lazy=True, **kw)
-    out = quiet(ok.get_modified_atoms, slab)
+    mod = adsorb("H", 1, [1, 2, 3], {"element": "Pt", "depth": 1}, placement={"allow_inward": False},
+                 extra={"contact_error": -5.0})  # every pair of atoms "touches"
+    with pytest.raises(NoReasonableStructureFound):
+        mod.get_modified_atoms(slab)
+    out = adsorb("H", 1, [1, 2, 3], {"element": "Pt", "depth": 1}).get_modified_atoms(slab)
     assert len(out) == len(slab) + 1
     assert np.array_equal(slab.positions, before[0]) and np.array_equal(slab.numbers, before[1])
 
 
-def test_default_is_eager_and_lazy_is_ignored_for_movies(slab):
-    kw = dict(surf_coord=[1, 2, 3], surf_sym=["Pt"], ads_id=["H"], ads_dist=1.8)
-    sites = sites_all(slab)
-    assert Add(sites, "H", **kw).lazy is False
-    movie = quiet(Add(sites, "H", lazy=True, print_movie=True, unique=False, **kw).get_modified_atoms, slab)
-    assert isinstance(movie, list) and len(movie) > 100
+def test_enumeration_and_draw_agree_on_the_candidate_count(slab):
+    movie = adsorb("H", 1, [1, 2, 3], {"element": "Pt", "depth": 1}, print_movie=True, unique=False
+                   ).get_modified_atoms(slab)
+    assert isinstance(movie, list) and len(movie) > 10

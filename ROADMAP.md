@@ -1,5 +1,15 @@
 # Roadmap
 
+## GG 0.9 — multi-anchor molecular fragments (in progress)
+
+Done: fragment abstraction, N-anchor placement with image-consistent compatibility search, fragment actions in the
+grammar (add / remove / move / reanchor), `bundled:fragments`, GCBH gas deletion through fragment matching, molecular
+provenance and analysis in the network, parity tests and benchmarks against legacy `Add`/`AddBi`/`Remove`.
+Done in stage 6: `Add`, `AddBi`, `Remove` retired (Python, YAML, CLI scripts, AI tools, examples, docs).
+Done: `Replace`, `Swap`, `Rattle`, `Translate`, `ClusterTranslate`, `ClusterRotate`, `ModifierAdder` migrated; `gg.modifiers` removed.
+Open: a quantified bias of `dfs` sampling; mono/bidentate integration
+with the existing dissociation/association presets beyond sequencing.
+
 ## GG 0.8 — composable periodic graph grammar and configuration-space networks (done)
 
 Implemented: unified connectivity policy; periodic graph equivalence (quotient / periodic-graph / geometric);

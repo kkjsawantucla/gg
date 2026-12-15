@@ -10,6 +10,10 @@ Specification::
     not_bonded: [[O, H2]]       # must NOT be connected
     distances: [[O, H2, 0.0, 3.5]]   # minimum-image distance window (None = open)
     unique: false               # true: matches with the same atom *set* count once
+    fragment: {species: CO, external: {allow: [Pt], max: 2}, region: <selection>}
+                                # a molecular fragment (gg.transform.fragments): its labelled atoms, bonds and
+                                # every non-bond become pattern atoms (induced subgraph, unique atom sets)
+    external: {allow: [Pt], forbid: [H], max: 2}   # restrictions on bonded atoms *outside* the match
 
 Matching is a backtracking search: labels are filtered by their selections first (element,
 region, ...), ordered so that the most constrained label and labels bonded or distance-linked to
@@ -48,7 +52,22 @@ class Pattern:
 
     def __init__(self, spec: dict):
         spec = {"atoms": {}, **spec}  # no atoms: a single empty match (e.g. pure insertion)
-        known = {"atoms", "bonds", "not_bonded", "distances", "unique"}
+        self.fragment = None
+        if "fragment" in spec:
+            from gg.transform.fragments import Fragment  # pylint: disable=import-outside-toplevel
+            fspec = dict(spec["fragment"]) if isinstance(spec["fragment"], dict) else {"species": spec["fragment"]}
+            ext, region = fspec.pop("external", None), fspec.pop("region", None)
+            self.fragment = Fragment.coerce(fspec)
+            fp = self.fragment.to_pattern(ext, region)
+            merged = {"atoms": {**fp["atoms"], **(spec["atoms"] or {})},
+                      "bonds": fp["bonds"] + list(spec.get("bonds", [])),
+                      "not_bonded": fp["not_bonded"] + list(spec.get("not_bonded", [])),
+                      "unique": True}
+            if "external" in fp or "external" in spec:
+                merged["external"] = {**fp.get("external", {}), **spec.get("external", {})}
+            spec = {**{k: v for k, v in spec.items() if k != "fragment"}, **{k: v for k, v in merged.items()
+                    if k != "unique" or "unique" not in spec}}
+        known = {"atoms", "bonds", "not_bonded", "distances", "unique", "external", "fragment"}
         if set(spec) - known:
             raise ValueError(f"Unknown pattern keys {sorted(set(spec) - known)}")
         self.spec = spec
@@ -58,6 +77,10 @@ class Pattern:
         self.not_bonded = [tuple(b) for b in spec.get("not_bonded", [])]
         self.distances = [(d[0], d[1], d[2], d[3]) for d in spec.get("distances", [])]
         self.unique = bool(spec.get("unique", False))
+        self.external = spec.get("external") or {}
+        bad = set(self.external) - {"allow", "forbid", "max"}
+        if bad:
+            raise ValueError(f"Unknown external keys {sorted(bad)}")
         for pair in self.bonds + self.not_bonded + [d[:2] for d in self.distances]:
             for lab in pair:
                 if lab not in self.labels:
@@ -154,7 +177,24 @@ class Pattern:
                     yield from search(k + 1, assign)
                     del assign[lab]
 
+        symbols = ctx.atoms.get_chemical_symbols()
+
+        def external_ok(match) -> bool:
+            if not self.external:
+                return True
+            members = set(match.values())
+            outside = {n for i in members for n in g.neighbors(i)} - members
+            allow, forbid = self.external.get("allow"), self.external.get("forbid")
+            if allow is not None and any(symbols[n] not in allow for n in outside):
+                return False
+            if forbid is not None and any(symbols[n] in forbid for n in outside):
+                return False
+            top = self.external.get("max")
+            return top is None or len(outside) <= top
+
         for match in search(0, {}):
+            if not external_ok(match):
+                continue
             if self.unique:
                 key = frozenset(match.values())
                 if key in seen:

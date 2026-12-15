@@ -46,7 +46,7 @@ and *new best*; a failed relaxation earns 0. Downhill moves alone are deliberate
 only re-finds known minima cannot dominate. ``cost_aware: true`` divides the reward by the relaxation's force evaluations
 relative to the running mean.
 
-Modifiers that found no structure in a step (for example ``Remove`` on a clean surface) are hidden from the learning policies
+Modifiers that found no structure in a step (for example a desorption on a clean surface) are hidden from the learning policies
 for the rest of that step; otherwise a deterministic selector would ask the same unavailable modifier forever.
 
 Reproducibility and bookkeeping

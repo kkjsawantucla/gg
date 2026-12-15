@@ -2,8 +2,7 @@ import os
 import argparse
 from ase.io import read
 from ase import Atoms
-from gg.modifiers import Add, ModifierAdder
-from gg.sites import RuleSites, get_com_sites, get_surface_sites_by_coordination
+from gg.transform import adsorb, compose
 from gg.utils_graph import get_unique_atoms
 
 parser = argparse.ArgumentParser(description="Command line utilities")
@@ -28,52 +27,13 @@ parser.add_argument(
 args = parser.parse_args()
 
 
-adsSi = Atoms("Si", positions=[(0, 0, 0)])
-adsO = Atoms("O", positions=[(0, 0, 0)])
-max_coord = {"Al": 6, "Si": 4, "O": 4, "H": 1}
-
-ss = RuleSites(
-    index_parsers=[
-        lambda atoms: get_com_sites(atoms, fraction=0.50, direction=str(args.dir)),
-        lambda atoms: get_surface_sites_by_coordination(
-            atoms, max_coord, max_bond=2, max_bond_ratio=0.0
-        ),
-    ],
-    combine_rules="intersection",
-    max_bond=2,
-    max_bond_ratio=0.0,
-    contact_error=0.2,
-)
-
-addSi = Add(
-    ss,
-    adsSi,
-    1,
-    ads_id="Si",
-    surf_sym=["O"],
-    print_movie=True,
-    unique=False,
-    unique_method="Si",
-)
-addO = Add(
-    ss,
-    adsO,
-    1,
-    ads_id="O",
-    surf_sym=["Al", "Si"],
-    print_movie=True,
-    unique=False,
-    unique_method="Si",
-)
-addSiO2_2 = ModifierAdder(
-    [addO, addSi, addO],
-    print_movie=True,
-    unique=True,
-    max_bond=2,
-    max_bond_ratio=0.0,
-    unique_method="Si",
-)
-addSiO2 = ModifierAdder(
+direction = {"above": "z"}.get(args.dir, args.dir)
+top = {"depth": {"value": 1, "direction": direction}}
+addSi = adsorb("Si", 1, [1], {"and": [{"element": "O"}, top]}, print_movie=True, unique=False)
+addO = adsorb("O", 1, [1], {"and": [{"element": ["Al", "Si"]}, top]}, print_movie=True, unique=False)
+addSiO2_2 = compose([addO, addSi, addO], print_movie=True, unique=True, max_bond=2, max_bond_ratio=0.0,
+                          unique_method="Si")
+addSiO2 = compose(
     [addO, addO, addSi],
     print_movie=True,
     unique=True,
@@ -87,8 +47,6 @@ traj = []
 for surface_name in args.surface:
     atoms = read(surface_name)
     print(f"read atoms at {surface_name}")
-    sites = ss.get_sites(atoms)
-    print(f"Found {len(sites)} sites")
 
     # AddH2O
     add_atoms = addSiO2.get_modified_atoms(atoms)

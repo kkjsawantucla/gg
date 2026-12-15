@@ -50,7 +50,8 @@ from gg.policies import Outcome, make_policy, EXPERIMENTAL
 from gg import __version__
 from gg.logo import logo
 from gg.predefined_sites import FlexibleSites
-from gg.modifiers import Remove
+from gg.transform.fragments import Fragment
+from gg.transform.molecular import remove_all_fragments
 
 
 __author__ = "Kaustubh Sawant, Geng Sun"
@@ -412,8 +413,11 @@ class Gcbh(Dynamics):
 
     def _net_provenance(self, modifier_name) -> dict:
         prov = getattr(self.structure_modifiers.get(modifier_name), "last_proposal", None) or {}
+        trace = prov.get("trace")
+        if trace is None and prov.get("molecular"):
+            trace = {"molecular": prov["molecular"]}
         return {"rule": modifier_name, "rule_hash": prov.get("rule_hash"), "match": prov.get("match"),
-                "trace": prov.get("trace")}
+                "trace": trace}
 
     def _net_proposal(self, modifier_name, candidate, product=None, energy=None, omega=None, accepted=None,
                       status=None, message=None, what="step", n_force_calls=None):
@@ -556,7 +560,7 @@ class Gcbh(Dynamics):
         Args:
             exclude: modifiers that already failed to propose a structure in this step. Only
             learning policies (``policy.excludes_unavailable``) honour it: a deterministic
-            selector would otherwise ask the same unavailable modifier (e.g. ``Remove`` on a
+            selector would otherwise ask the same unavailable modifier (e.g. a desorption modifier on a
             clean surface) forever. The historical policies ignore it, which keeps their
             random stream unchanged.
         Returns:
@@ -1247,45 +1251,39 @@ class Gcbh(Dynamics):
         """
         if not gas_species:
             gas_species = self.c["delete_gas"]
-        ss = FlexibleSites(constraints=True, max_bond=max_bond)
         for gas in gas_species:
             gas_config = {}
             if isinstance(gas, dict):
                 gas_config = gas
                 gas = gas_config.get("species") or gas_config.get("formula")
-            allow_external_symbols = gas_config.get("allow_external_symbols")
-            max_external_neighbors = gas_config.get("max_external_neighbors")
-            r = Remove(
-                ss,
-                to_del=gas,
-                max_bond=self.c["max_bond"],
-                max_bond_ratio=self.c["max_bond_ratio"],
-                allow_external_symbols=allow_external_symbols,
-                max_external_neighbors=max_external_neighbors,
-            )
-            self.remove_gas_inst.append(r)
+            external = {}
+            if gas_config.get("allow_external_symbols") is not None:
+                external["allow"] = list(gas_config["allow_external_symbols"])
+            if gas_config.get("max_external_neighbors") is not None:
+                external["max"] = int(gas_config["max_external_neighbors"])
+            fragment = Fragment.coerce(gas, max_bond_ratio=self.c["max_bond_ratio"], max_bond=self.c["max_bond"])
+            self.remove_gas_inst.append({"fragment": fragment, "external": external, "max_bond": max_bond})
         return
 
     def identify_and_delete_gas(self, atoms):
-        """
+        """Delete every free gas-phase molecule listed with :meth:`add_delete_gas`.
+
+        Uses the transformation engine's fragment matching (:func:`gg.transform.molecular.remove_all_fragments`):
+        induced-subgraph matches of the species whose external neighbours satisfy the configured
+        restrictions, never touching constrained atoms. Overlapping matches are not merged: a disjoint
+        subset is removed (the legacy implementation deleted the union of all matches silently).
+
         Args:
             atoms: identify gas species and delete them
         """
         for inst in self.remove_gas_inst:
-            try:
-                ind_to_remove = inst.get_ind_to_remove_list(atoms)
-            except NoReasonableStructureFound:
-                continue
-            else:
-                flattened_list = set(
-                    [item for sublist in ind_to_remove for item in sublist]
-                )
-                if flattened_list:
-                    self.logtxt(f"Found {inst.to_del} at {flattened_list}")
-                    del atoms[[int(i) for i in flattened_list]]
+            out = remove_all_fragments(
+                atoms, inst["fragment"], external=inst["external"], max_bond_ratio=1.2, max_bond=inst["max_bond"],
+                overlap="exclusive")
+            if out["instances"]:
+                self.logtxt(f"Found {inst['fragment'].name} x{out['instances']}, removed atom ids {out['removed_ids']}"
+                            + (f" ({out['skipped_overlap']} overlapping matches skipped)" if out["skipped_overlap"] else ""))
         return atoms
-
-
 
 
 class GcbhFlexOpt(Gcbh):

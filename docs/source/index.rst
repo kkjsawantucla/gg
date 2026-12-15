@@ -20,6 +20,7 @@ g(raph)-g(cbh) Documentation
    uniqueness
    periodic_graphs
    grammar
+   molecular_placement
    network
    related_work
    science

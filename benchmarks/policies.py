@@ -33,8 +33,7 @@ from ase.build import fcc111
 from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 from gg.gcbh import Gcbh
-from gg.modifiers import Add, Remove, Replace, Rattle, Translate
-from gg.predefined_sites import FlexibleSites
+from gg.transform import adsorb, desorb, replace, rattle, translate
 
 BASE = {"temp": 800, "fmax": 0.05, "stop_opt": 150, "stop_steps": 10**9, "max_bond_ratio": 1.2,
         "substrate_elements": ["Cu"], "chemical_potential": {"O": 0.05, "H": 0.06}}
@@ -103,13 +102,12 @@ def build_lattice(config, seed, n=3):
     with open("input.yaml", "w") as f:
         yaml.safe_dump({**LATTICE_BASE, **config, "seed": seed}, f)
     bh = Gcbh(s, logfile=None, config_file="input.yaml")
-    sites = FlexibleSites(constraints=True)
-    bh.add_modifier(Add(sites, "O", ads_id=["O"], surf_coord=[1, 2, 3], surf_sym=["Cu"]), "add O")
-    bh.add_modifier(Remove(sites, "O"), "remove O")
-    bh.add_modifier(Translate(sites, translate=(True, True, False), max_translate=(1.5, 1.5, 0.0), surf_sym=["O"],
+    bh.add_modifier(adsorb("O", 1, [1, 2, 3], {"element": "Cu", "depth": 1}), "add O")
+    bh.add_modifier(desorb("O"), "remove O")
+    bh.add_modifier(translate(translate_axes=(True, True, False), max_translate=(1.5, 1.5, 0.0), element=["O"],
                               pick_random=True), "hop O")
-    bh.add_modifier(Rattle(sites, stdev=0.1), "rattle 0.1")
-    bh.add_modifier(Rattle(sites, stdev=0.3), "rattle 0.3")
+    bh.add_modifier(rattle(0.1), "rattle 0.1")
+    bh.add_modifier(rattle(0.3), "rattle 0.3")
     return bh
 
 
@@ -123,14 +121,12 @@ def build(config, seed, system="emt"):
     with open("input.yaml", "w") as f:
         yaml.safe_dump({**BASE, **config, "seed": seed}, f)
     bh = Gcbh(s, logfile=None, config_file="input.yaml")
-    sites = FlexibleSites(constraints=True)
-    kw = dict(surf_coord=[1, 2, 3], surf_sym=["Cu"])
-    bh.add_modifier(Add(sites, "O", ads_id=["O"], **kw), "add O")
-    bh.add_modifier(Add(sites, "H", ads_id=["H"], **kw), "add H")
-    bh.add_modifier(Remove(sites, "O"), "remove O")
-    bh.add_modifier(Remove(sites, "H"), "remove H")
-    bh.add_modifier(Replace(sites, "O", "H"), "replace O->H")
-    bh.add_modifier(Rattle(sites, stdev=0.1), "rattle")
+    bh.add_modifier(adsorb("O", 1, [1, 2, 3], {"element": "Cu", "depth": 1}), "add O")
+    bh.add_modifier(adsorb("H", 1, [1, 2, 3], {"element": "Cu", "depth": 1}), "add H")
+    bh.add_modifier(desorb("O"), "remove O")
+    bh.add_modifier(desorb("H"), "remove H")
+    bh.add_modifier(replace("O", "H"), "replace O->H")
+    bh.add_modifier(rattle(0.1), "rattle")
     return bh
 
 

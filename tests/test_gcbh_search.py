@@ -11,7 +11,7 @@ from ase.constraints import FixAtoms
 from ase.io import read
 from ase.optimize import BFGS
 from gg.gcbh import Gcbh, GcbhFlexOpt, metropolis_probability
-from gg.modifiers import Add, Remove, Rattle
+from gg.transform import adsorb, desorb, rattle
 from gg.predefined_sites import FlexibleSites
 
 CONFIG = """
@@ -41,13 +41,13 @@ def make(config=CONFIG, restart=False, optimizer=BFGS, modifiers=("add", "remove
     bh = Gcbh(slab(), config_file="input.yaml", restart=restart, optimizer=optimizer)
     sites = FlexibleSites(constraints=True)
     if "add" in modifiers:
-        bh.add_modifier(Add(sites, "O", surf_coord=[1, 2, 3], surf_sym=["Cu"], ads_id=["O"]), "add")
-        bh.add_modifier(Add(sites, "H", surf_coord=[1, 2, 3], surf_sym=["Cu"], ads_id=["H"]), "add H")
+        bh.add_modifier(adsorb("O", 1, [1, 2, 3], {"element": "Cu", "depth": 1}), "add")
+        bh.add_modifier(adsorb("H", 1, [1, 2, 3], {"element": "Cu", "depth": 1}), "add H")
     if "remove" in modifiers:
-        bh.add_modifier(Remove(sites, "O"), "remove")
-        bh.add_modifier(Remove(sites, "H"), "remove H")
+        bh.add_modifier(desorb("O"), "remove")
+        bh.add_modifier(desorb("H"), "remove H")
     if "rattle" in modifiers:
-        bh.add_modifier(Rattle(sites, stdev=0.05), "rattle")
+        bh.add_modifier(rattle(0.05), "rattle")
     return bh
 
 

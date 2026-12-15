@@ -37,7 +37,7 @@ Common choices for identifying surface sites:
 Use these patterns to tailor site selection to a new system:
 - **Center-of-mass (COM) filters**: `FlexibleSites` supports COM fraction filtering to
   focus on atoms near the slab/cluster surface.
-- **Atom-type filters**: pass element symbols (e.g., `surf_sym=["Cu", "Zn"]`) to
+- **Atom-type filters**: pass element symbols (e.g., `{"element": ["Cu", "Zn"], "depth": 1}`) to
   modifiers and site classes to target specific surface species.
 - **Coordination-based filters**: `SurfaceSites` selects atoms below a coordination
   threshold (via `max_coord`) to capture undercoordinated surface atoms.
@@ -46,31 +46,19 @@ Use these patterns to tailor site selection to a new system:
 
 ### Modifiers (structure changes)
 Modifiers operate on `ase.Atoms` and return a list of modified structures:
-- `gg.modifiers.add.Add` (monodentate adsorbate)
-- `gg.modifiers.add.AddBi` (bidentate adsorbate)
-- `gg.modifiers.modifiers.Remove`
-- `gg.modifiers.modifiers.Replace`
-- `gg.modifiers.modifiers.Swap`
-- `gg.modifiers.cluster.ClusterRotate`
-- `gg.modifiers.cluster.ClusterTranslate`
-- `gg.modifiers.modifiers.ModifierAdder` (compose modifiers)
+- `gg.transform.adsorb(species, denticity, coordination, surface)` (mono-/bi-/N-dentate adsorption; replaces the retired `Add`/`AddBi`)
+- `gg.transform.desorb(species, external=...)` (fragment removal; replaces the retired `Remove`)
+- `gg.transform.replace`, `swap`, `rattle`, `translate` (element changes, exchanges, displacements)
+- `gg.transform.cluster_rotate`, `cluster_translate` (rigid cluster moves)
+- `gg.transform.compose` (apply modifiers in sequence)
 
 Each modifier exposes `get_modified_atoms(atoms)`.
 
-### Predefined adsorbate atoms and IDs
-When using `Add`/`AddBi`, define adsorbates with:
-- **`ads_id`**: list of atom symbols in the adsorbate (e.g., `["O"]`, `["C", "O"]`).
-- **`ads_num`** (if used): how many of each adsorbate atom to place (kept in the
-  same order as `ads_id`).
-- **`ads_atoms`** (if used): explicit `ase.Atoms` for the adsorbate geometry.
-
-Common predefined choices (typical conventions):
-- **Monoatomic**: `["H"]`, `["O"]`, `["N"]`, `["C"]`.
-- **Diatomic**: `["O", "O"]` (O₂), `["N", "N"]` (N₂), `["C", "O"]` (CO).
-- **Triatomic**: `["O", "H"]` with `AddBi` for OH, or `["C", "O", "O"]` for CO2.
-
-Tip: if you need a specific geometry (e.g., bent vs linear), pass `ads_atoms`
-explicitly so the modifier preserves internal coordinates.
+### Fragments and anchors
+`adsorb` takes a `species` (name such as `"OH"`, `"HCOO"`, `"CO3"`, an `ase.Atoms`, or a `gg.transform.Fragment`),
+a `denticity` (number of binding atoms; `None` = any declared anchor set), site `coordination` (1 top, 2 bridge,
+3 hollow, 4 four-fold) and a `surface` selection such as `{"element": ["Cu", "Zn"], "depth": 1}`.
+Pick the binding atoms explicitly with `anchors=[{"atom": "O"}, {"atom": "O"}]` (labels, indices or elements).
 
 ### `gg/data.py` reference (predefined adsorbates + coordination defaults)
 `gg/data.py` contains shared data for common adsorbates and coordination limits:
@@ -93,15 +81,13 @@ water = adsorbate_names["water"]
 ```python
 from ase.io import read
 from gg.gcbh import Gcbh
-from gg.predefined_sites import FlexibleSites
-from gg.modifiers import Add, Remove
+from gg.transform import adsorb, desorb
 
 atoms = read("POSCAR")
 atoms.calc = ...  # attach ASE calculator
 
-sites = FlexibleSites(constraints=True, max_bond_ratio=1.2)
-add_O = Add(sites, "O", surf_coord=[2,3], ads_id=["O"], surf_sym=["Cu", "Zn"])
-rem_O = Remove(sites, "O", max_bond_ratio=1.2)
+add_O = adsorb("O", 1, [2, 3], {"element": ["Cu", "Zn"], "depth": 1})
+rem_O = desorb("O")
 
 G = Gcbh(atoms, config_file="input.yaml")
 G.add_modifier(add_O, "Add O")
@@ -115,8 +101,7 @@ block and any system-specific settings (surface symbols, adsorbate IDs, etc.).
 ```python
 from ase.io import read
 from gg.gcbh import Gcbh
-from gg.predefined_sites import FlexibleSites
-from gg.modifiers import Add, Remove
+from gg.transform import adsorb, desorb
 
 # 1) Load structure
 atoms = read("POSCAR")  # or .xyz/.traj
@@ -127,18 +112,9 @@ atoms = read("POSCAR")  # or .xyz/.traj
 # atoms.calc = EMT()
 atoms.calc = ...  # REQUIRED
 
-# 3) Define surface sites
-sites = FlexibleSites(constraints=True, max_bond_ratio=1.2)
-
-# 4) Define modifiers (examples)
-add_ads = Add(
-    sites,
-    "O",             # adsorbate element
-    surf_coord=[2, 3],
-    ads_id=["O"],
-    surf_sym=["Cu"]  # surface element symbols
-)
-remove_ads = Remove(sites, "O", max_bond_ratio=1.2)
+# 3-4) Define modifiers (examples); the surface is a selection
+add_ads = adsorb("O", 1, [2, 3], {"element": "Cu", "depth": 1})   # adsorbate, denticity, coordination, surface
+remove_ads = desorb("O")
 
 # 5) Create driver from YAML config and register modifiers
 gcbh = Gcbh(atoms, config_file="input.yaml")
@@ -156,7 +132,7 @@ gcbh.run(steps=1000)
 
 **Common extensions**
 - Use `gg.predefined_sites.SurfaceSites` for coordination-based selection.
-- Use `gg.modifiers.AddBi` for bidentate adsorbates.
+- Use `adsorb(species, denticity=2, ...)` for bidentate and `denticity=3` for tridentate adsorbates.
 - Use `gg.gcbh.GcbhFlexOpt` for flexible optimization workflows.
 
 ## Calculator examples (MACE, FAIR-Chem, NequIP)
@@ -194,7 +170,7 @@ Notes:
 - Ensure the calculator supports the elements in your system and any required device/cutoff settings.
 
 ## Typical workflow (CLI)
-The `bin/` scripts wrap simple Add modifiers:
+The `bin/` scripts wrap `gg.transform.adsorb`:
 - **`add_mono`**: monodentate adsorbate
 - **`add_bi`**: bidentate adsorbate
 

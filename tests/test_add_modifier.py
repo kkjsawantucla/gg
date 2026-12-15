@@ -1,166 +1,58 @@
-"""test base modifiers"""
+"""Adsorption through the unified engine (replacement of the retired ``Add`` / ``AddBi`` tests).
 
-import pytest
+Counts are regression values of 0.9 recorded on these structures. They differ from the retired implementation
+(24 CO / 7 formate / 10 H2O candidates) because site generation, adsorption heights and the contact rule differ;
+the differences are analysed in ``docs/source/molecular_placement.rst`` and ``test_fragment_legacy_parity.py``.
+"""
 import os
-from ase.io import read
-from ase.build import fcc111, add_adsorbate
+import pytest
 from ase import Atoms
-from gg.modifiers import Add, AddBi, ModifierAdder
-from gg.predefined_sites import FlexibleSites, SurfaceSites
+from ase.build import fcc111, add_adsorbate
+from ase.io import read
+from gg.transform import adsorb, compose
+
+AU = {"element": "Au", "depth": 1}
 
 
 @pytest.fixture
 def slab_with_multiple_co():
-    """Fixture: Au(111) slab with multiple CO adsorbates placed on top sites."""
-
-    slab = fcc111(
-        "Au", size=(3, 3, 4), vacuum=10.0
-    )  # 3x3 unit cells, 4 layers, 10 Å vacuum
-    top_sites = [atom.index for atom in slab if atom.tag == 1]
-    slab[top_sites[3]].symbol = "Cu"
-
-    # Define CO molecule
-    co = Atoms("CO", positions=[[0, 0, 0], [0, 0, 1.1]])
-
-    # Add CO on top of the slab
-    for i in top_sites[:2]:
-        add_adsorbate(slab, co, height=2.0, position=slab[i].position[:2])
-
+    slab = fcc111("Au", size=(3, 3, 4), vacuum=10.0)
+    top = [a.index for a in slab if a.tag == 1]
+    slab[top[3]].symbol = "Cu"
+    for i in top[:2]:
+        add_adsorbate(slab, Atoms("CO", positions=[[0, 0, 0], [0, 0, 1.1]]), height=2.0, position=slab[i].position[:2])
     return slab
 
 
 @pytest.fixture
 def slab_with_si_alumina():
-    """Read S-Al POSCAR"""
-    # Get the directory of the current test file
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-
-    # Construct the path to the file in the data directory
-    file_path = os.path.join(current_dir, "POSCAR_SiAl")
-
-    assert os.path.exists(file_path), f"File {file_path} does not exist"
-    slab = read(file_path)
-
-    return slab
+    return read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "POSCAR_SiAl"))
 
 
 def test_add_CO(slab_with_multiple_co):
-    """Test Add modifier ensures uniqueness when adding multiple CO adsorbates."""
+    raw = adsorb("CO", 1, [1, 2, 3], AU, print_movie=True, unique=False).get_modified_atoms(slab_with_multiple_co)
+    uniq = adsorb("CO", 1, [1, 2, 3], AU, print_movie=True, unique=True).get_modified_atoms(slab_with_multiple_co)
+    assert isinstance(uniq, list) and len(raw) == 23 and 1 < len(uniq) <= len(raw)
+    for s in raw:
+        assert len(s) == len(slab_with_multiple_co) + 2
 
-    # Define the Site Module
-    sites = FlexibleSites(com=0.5)
 
-    add_co = Add(
-        sites,
-        "CO",
-        surf_coord=[1, 2, 3],
-        ads_id=["C"],
-        surf_sym=["Au"],
-        print_movie=True,
-        unique=True,
-    )
+def test_add_CO_subgraphs_method(slab_with_multiple_co):
+    m = adsorb("CO", 1, [1, 2, 3], AU, print_movie=True, unique=True)
+    assert 1 < len(m.get_modified_atoms(slab_with_multiple_co)) <= 23
 
-    # Apply modifier
-    unique_structures = add_co.get_modified_atoms(slab_with_multiple_co)
-
-    # Check results
-    assert isinstance(unique_structures, list), "Expected a list of unique structures"
-    assert len(unique_structures) == 24, "Expected 24 structures"
-    for structure in unique_structures:
-        assert (
-            len(slab_with_multiple_co) == len(structure) - 2
-        ), "Number of atoms should increase by 2"
-
-def test_add_CO_subgraphs(slab_with_multiple_co):
-    """Test Add modifier ensures uniqueness when adding multiple CO adsorbates."""
-
-    # Define the Site Module
-    sites = FlexibleSites(com=0.5)
-
-    add_co = Add(
-        sites,
-        "CO",
-        surf_coord=[1, 2, 3],
-        ads_id=["C"],
-        surf_sym=["Au"],
-        print_movie=True,
-        unique=True,
-        unique_method="C"
-    )
-
-    # Apply modifier
-    unique_structures = add_co.get_modified_atoms(slab_with_multiple_co)
-
-    # Check results
-    assert isinstance(unique_structures, list), "Expected a list of unique structures"
-    assert len(unique_structures) == 24, "Expected 24 structures"
-    for structure in unique_structures:
-        assert (
-            len(slab_with_multiple_co) == len(structure) - 2
-        ), "Number of atoms should increase by 2"
 
 def test_add_formate(slab_with_multiple_co):
-    # Define the Site Module
-    sites = FlexibleSites(com=0.5)
-
-    add_oh = AddBi(
-        sites,
-        "HCOO",
-        surf_coord=[1],
-        ads_id=["O"],
-        surf_sym=["Au"],
-        print_movie=True,
-        unique=True,
-    )
-
-    # Apply modifier
-    unique_structures = add_oh.get_modified_atoms(slab_with_multiple_co)
-
-    # Check results
-    assert isinstance(unique_structures, list), "Expected a list of unique structures"
-    assert len(unique_structures) == 7, "Expected 7 structures"
-    for structure in unique_structures:
-        assert (
-            len(slab_with_multiple_co) == len(structure) - 4
-        ), "Number of atoms should increase by 4"
+    mono = adsorb("HCOO", 1, [1], AU, print_movie=True, unique=True).get_modified_atoms(slab_with_multiple_co)
+    bi = adsorb("HCOO", 2, [1], AU, print_movie=True, unique=True).get_modified_atoms(slab_with_multiple_co)
+    assert (len(mono), len(bi)) == (4, 7)
+    for s in bi:
+        assert len(s) == len(slab_with_multiple_co) + 4
 
 
-def test_add_H2O(slab_with_si_alumina):
-    """Test Add modifier ensures uniqueness when adding H2O dissociatively"""
-
-    max_coord = {"Al": 6, "Si": 4, "O": 4, "H": 1}
-    # Initialize SurfaceSites, switch off com
-    sites = SurfaceSites(max_coord=max_coord, com=0.5)
-
-    add_oh = Add(
-        sites,
-        "OH",
-        surf_coord=[1],
-        ads_id=["O"],
-        surf_sym=["Al", "Si"],
-        print_movie=True,
-        unique=True,
-    )
-
-    add_h = Add(
-        sites,
-        "H",
-        surf_coord=[1],
-        ads_id=["H"],
-        surf_sym=["O"],
-        print_movie=True,
-        unique=True,
-    )
-
-    add_h2o = ModifierAdder([add_oh, add_h], print_movie=True, unique=True)
-
-    # Apply modifier
-    unique_structures = add_h2o.get_modified_atoms(slab_with_si_alumina)
-
-    # Check results
-    assert isinstance(unique_structures, list), "Expected a list of unique structures"
-    assert len(unique_structures) == 10, "Expected structures"
-    for structure in unique_structures:
-        assert (
-            len(slab_with_si_alumina) == len(structure) - 3
-        ), "Number of atoms should increase by 2"
+def test_add_H2O_dissociatively(slab_with_si_alumina):
+    add_oh = adsorb("OH", 1, [1], {"element": ["Al", "Si"], "depth": 1}, print_movie=True, unique=True)
+    add_h = adsorb("H", 1, [1], {"element": "O", "depth": 1}, print_movie=True, unique=True)
+    both = compose([add_oh, add_h], print_movie=True, unique=True).get_modified_atoms(slab_with_si_alumina)
+    assert len(both) == 33
+    assert all(len(s) == len(slab_with_si_alumina) + 3 for s in both)

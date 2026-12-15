@@ -7,24 +7,22 @@ selections:
   top: {surface: substrate}
 
 modifiers:
-  add_O:                       # historical Add modifier, driven by a selection
-    type: Add
-    sites: top
-    ads: O
-    surf_coord: [3]
-    surf_sym: [Cu]
-    ads_id: [O]
+  add_O:                       # fragment adsorption (any element is a one-atom fragment) on a selection
+    preset: add_fragment
+    species: O
+    denticity: 1
+    coordination: [3]
+    surface: top
   add_H:
-    type: Add
-    sites: top
-    ads: H
-    surf_coord: [1, 3]
-    surf_sym: [Cu]
-    ads_id: [H]
+    preset: add_fragment
+    species: H
+    denticity: 1
+    coordination: [1, 3]
+    surface: top
   remove_H:
-    type: Remove
-    sites: adsorbate
-    to_del: H
+    preset: remove_fragment
+    species: H
+    region: adsorbate
   H2O_dissociation:            # H2O -> OH + H (forward) and OH + H -> H2O (reverse)
     rule:
       pattern: {atoms: {O: {element: O, select: adsorbate}, H1: H, H2: H}, bonds: [[O, H1], [O, H2]]}

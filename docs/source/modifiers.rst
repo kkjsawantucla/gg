@@ -11,211 +11,86 @@ Many modifiers support ``unique_method`` and ``unique_depth`` for controlling ho
 
 New chemical moves do not need a new class: describe them as declarative rules (:doc:`transformations`,
 :doc:`transformation_presets`). Every modifier on this page can also be created from YAML
-(``type: Add`` ...) and can take its sites from the selection language through
+(``type: Rattle`` ..., or ``preset: add_fragment``) and can take its sites from the selection language through
 :class:`gg.selection.SelectionSites` (:doc:`selection`). The ``TransformModifier`` produced by a rule
-is an ordinary modifier: it works with ``ModifierAdder``, the modifier policies, population walkers,
+is an ordinary modifier: it works with ``compose``, the modifier policies, population walkers,
 checkpoints and the visited-structure filter.
 
 Faster proposals: ``lazy=True``
 -------------------------------
 
-During a search (``print_movie=False``) ``Add``, ``AddBi`` and ``Swap`` normally build *every*
-candidate placement and keep one at random; on large surfaces that is most of the time of a step.
-With ``lazy=True`` the modifier draws one raw candidate uniformly, builds only that one and, if it is
-rejected (atoms touching, site unusable), discards it and draws again. The result is uniform over
-the valid candidates, i.e. the same distribution as the default, but the random stream is different:
-a seeded run with ``lazy=True`` is reproducible and restartable, yet not identical to the same run
-with ``lazy=False``. ``lazy`` is ignored for ``print_movie=True``. On the 206-atom ZnO/Cu example a
-proposal drops from 0.4-1.3 s to about 0.04 s.
+``Swap`` with ``lazy=True`` draws one raw candidate uniformly, builds only that one and, if it is rejected, draws
+again (uniform over the valid candidates; a different random stream than the default; ignored for
+``print_movie=True``). Fragment adsorption does not need the flag: the engine draws lazily by construction
+(see :doc:`molecular_placement`, *Proposal distributions*).
 
-Add Monodentate
----------------
+Adsorption and removal (fragment engine)
+----------------------------------------
 
-The modifier can add a monodentate adsorbate, or moiety at specific sites on the parent atoms object.
+The 0.8 modifiers ``Add``, ``AddBi`` and ``Remove`` were retired in 0.9. Mono-, bi- and N-dentate adsorption and
+fragment removal are provided by the fragment engine (:doc:`molecular_placement`); ``adsorb`` and ``desorb`` return
+ordinary modifiers (``TransformModifier``).
 
 .. code-block:: python
 
-  from gg.modifiers import Add
-  from gg.predefined_sites import FlexibleSites
-  from ase.build import fcc111
+  from gg.transform import adsorb, desorb
 
-  atoms = fcc111("Pt", size=(3, 3 , 4), vacuum=10.0)
+  surface = {"element": "Pt", "depth": 1}                     # a selection (gg.selection)
+  add_OH = adsorb("OH", denticity=1, coordination=[1, 2, 3], surface=surface, print_movie=True, unique=True)
+  add_formate = adsorb("HCOO", denticity=2, coordination=[1, 2, 3], surface=surface, print_movie=True, unique=True)
+  remove_OH = desorb("OH", external={"allow": ["Pt"]}, print_movie=True)
 
-  FS = FlexibleSites(constraints=True,max_bond_ratio=1.2) #Define class to figure out surface
-  add_OH = Add(FS, ads="OH", surf_coord=[1,2,3], ads_id=["O"], surf_sym=["Pt"], print_movie=True, unique=True)
+====================================================  =========================================================
+0.8 argument                                          0.9 equivalent
+====================================================  =========================================================
+``ads`` / ``to_del``                                  ``species`` (name, ``ase.Atoms``, ``Fragment``)
+``ads_id``                                            ``denticity`` or ``anchors=[{"atom": "O"}, ...]``
+``surf_coord``                                        ``coordination``
+``surf_sym`` + ``Sites``                              ``surface`` selection
+``add_ads_error``                                     ``placement={"pair_tolerance": ...}``
+``allow_external_symbols`` / ``max_external_neighbors``  ``external={"allow": [...], "max": n}``
+``lazy``                                              not needed (``sampling: uniform`` is lazy)
+====================================================  =========================================================
 
-  modified_atoms = add_OH.get_modified_atoms(atoms) #Atoms with the adsorbate
+In a configuration file use ``preset: add_fragment`` / ``preset: remove_fragment`` (see
+:func:`gg.transform.presets.add_fragment_preset`).
 
-.. autoclass:: gg.modifiers.add.Add
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
+Replace, swap, rattle, translate, clusters, composition
+-------------------------------------------------------
 
-Add Bidentate
----------------
-
-The modifier can add a bidentate adsorbate, or moiety at specific sites on the parent atoms object.
-
-.. code-block:: python
-
-  from gg.modifiers import AddBi
-  from gg.predefined_sites import FlexibleSites
-  from ase.build import fcc111
-
-  atoms = fcc111("Pt", size=(3, 3 , 4), vacuum=10.0)
-
-  FS = FlexibleSites(constraints=True,max_bond_ratio=1.2) #Define class to figure out surface
-  add_formate = AddBi(FS, ads="HCOO", surf_coord=[1,2,3], ads_id=["O"], surf_sym=["Pt"], print_movie=True, unique=True)
-
-  modified_atoms = add_formate.get_modified_atoms(atoms) #Atoms with the adsorbate
-
-.. autoclass:: gg.modifiers.add.AddBi
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-Remove Adsorbate
-----------------
-
-Remove an adsorbate from the surface
+The remaining 0.8 classes (``Replace``, ``Swap``, ``Rattle``, ``Translate``, ``ClusterRotate``, ``ClusterTranslate``,
+``ModifierAdder``) were migrated in 0.9; ``gg.modifiers`` no longer exists. Each is a factory in :mod:`gg.transform`
+returning a ``TransformModifier`` (or :class:`~gg.transform.proposal.Compose`); ``select`` is a selection
+(:doc:`selection`), the default is every free (unconstrained) atom.
 
 .. code-block:: python
 
-  from gg.modifiers import Remove
-  from gg.predefined_sites import FlexibleSites
+  from gg.transform import replace, swap, rattle, translate, cluster_rotate, cluster_translate, compose
 
-  FS = FlexibleSites(constraints=True,max_bond_ratio=1.2) #Define class to figure out surface  
-  remove_OH = Remove(FS, to_del="OH", print_movie=True)
+  replace_CO_NO = replace("CO", "NO", print_movie=True, unique=True)    # one-atom -> one-atom keeps the atom id
+  swap_PtAu = swap(["Pt", "Au"], select={"depth": 1}, print_movie=True)  # random pair of symbols, or indices=[i, j]
+  shake = rattle(0.05, select={"element": "Cu"})
+  hop = translate(translate_axes=(True, True, False), max_translate=(1.5, 1.5, 0.0), element=["O"], pick_random=True)
+  rotate = cluster_rotate({"tag": -1}, contact_error=0.2, rotate_vector=(0, 0, 1), nmovie=2)
+  slide = cluster_translate({"tag": -1}, max_displace=1.0)
+  add_H2O = compose([adsorb("OH", 1, [1], surface), adsorb("H", 1, [1], surface)], print_movie=True, unique=True)
 
-  atoms = read("POSCAR_with_OH") #The atoms object that has OHs to be removed
-  modified_atoms = remove_OH.get_modified_atoms(atoms) #Atoms with the adsorbate
+====================================  =================================================================
+0.8                                   0.9
+====================================  =================================================================
+``Replace(sites, to_del, with)``      ``replace(to_del, with, select=...)`` (action ``replace_fragment`` / ``replace``)
+``Swap(sites, swap_sym, swap_ind)``   ``swap(symbols, indices, select, accommodate)`` (action ``swap``)
+``Rattle(sites, stdev)``              ``rattle(stdev, select)`` (action ``rattle``)
+``Translate(sites, ...)``             ``translate(translate_axes, max_translate, element, pick_random, select)``
+``ClusterRotate(sites, ...)``         ``cluster_rotate(select, max_angle, rotate_vector, nmovie, contact_error)``
+``ClusterTranslate(sites, ...)``      ``cluster_translate(select, max_displace, allowed_direction, nmovie, contact_error)``
+``ModifierAdder([...])``              ``compose([...])`` / YAML ``compose: [names]``
+``lazy`` (``Swap``)                   not needed: a random match is drawn and only that candidate is built
+====================================  =================================================================
 
-.. autoclass:: gg.modifiers.modifiers.Remove
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-Replace Atoms/Molecules
------------------------
-
-Remove an adsorbate from the surface
-
-.. code-block:: python
-
-  from gg.modifiers import Replace
-  from gg.predefined_sites import FlexibleSites
-  from ase.io import read
-
-  FS = FlexibleSites(constraints=True,max_bond_ratio=1.2) #Define class to figure out surface
-  remove_OH = Replace(FS, to_del="OH", with_replace="NO", print_movie=True)
-
-  atoms = read("POSCAR_with_OH") #The atoms object that has OHs to be removed
-  modified_atoms = remove_OH.get_modified_atoms(atoms) #Atoms with the adsorbate
-
-.. autoclass:: gg.modifiers.modifiers.Replace
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-Swap Atoms
------------------------
-
-Swap two atoms on the surface
-
-.. code-block:: python
-
-  from gg.modifiers import Swap
-  from gg.predefined_sites import FlexibleSites
-  from ase.io import read
-
-  FS = FlexibleSites(constraints=True,max_bond_ratio=1.2) #Define class to figure out surface
-  swap = Swap(FS, swap_sym=["Pt","Au"], print_movie=True)
-
-  atoms = read("POSCAR_PtAu") #The atoms object with Pt and Au that can be swapped
-  modified_atoms = swap.get_modified_atoms(atoms) #Atoms with the adsorbate
-
-.. autoclass:: gg.modifiers.modifiers.Swap
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-Cluster Rotate
------------------------
-
-Rotate a cluster of atoms
-
-Make sure to tag the cluster atoms using atom.tag = -1
-
-.. code-block:: python
-
-  from gg.modifiers import ClusterRotate
-  from gg.predefined_sites import FlexibleSites
-  from ase.io import read
-
-  atoms = read("POSCAR_Pt_TiO2")
-  for a in atoms:
-    if a.symbol=='Pt':
-      a.tag=-1
-  FS = FlexibleSites(tag=-1)
-  rotate = ClusterRotate(FS,contact_error=0.2,rotate_vector=(0,0,1))
-  modified_atoms = rotate.get_modified_atoms(atoms)
-
-.. autoclass:: gg.modifiers.cluster.ClusterRotate
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-Cluster Translate
------------------------
-
-Translate a cluster of atoms
-
-Make sure to tag the cluster atoms using atom.tag = -1
-
-.. code-block:: python
-
-  from gg.modifiers import ClusterTranslate
-  from gg.predefined_sites import FlexibleSites
-  from ase.io import read
-
-  atoms = read("POSCAR_Pt_TiO2")
-  for a in atoms:
-    if a.symbol=='Pt':
-      a.tag=-1
-  FS = FlexibleSites(tag=-1)
-  trans = ClusterTranslate(FS,contact_error=0.2)
-  modified_atoms = trans.get_modified_atoms(atoms)
-
-.. autoclass:: gg.modifiers.cluster.ClusterTranslate
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-
-Modifier Adder
------------------------
-
-Combine multiple modifiers into a single sequential modifier. The following example shows how two add modifiers can be combined to create a new dissociatively H2O adsorption modifier.
-
-.. code-block:: python
-
-  from gg.modifiers import Add, ModifierAdder
-  from gg.predefined_sites import FlexibleSites
-  from ase.build import fcc111
-
-  atoms = fcc111("Pt", size=(3, 3 , 4), vacuum=10.0)
-
-  FS = FlexibleSites(max_bond_ratio=1.2,com=0.5)
-  add_H = Add(FS, ads="H", surf_coord=[1], ads_id=["H"], surf_sym=["Pt","O"],print_movie=True)
-  add_OH = Add(FS, ads="OH", surf_coord=[1], ads_id=["O"], surf_sym=["Pt"],print_movie=True)
-  add_H2O = ModifierAdder([add_OH, add_H], print_movie=True, unique=True)
-
-  modified_atoms = add_H2O.get_modified_atoms(atoms)
-
-.. autoclass:: gg.modifiers.modifiers.ModifierAdder
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
+In YAML use the presets of the same names (``preset: swap`` ...) and ``compose:``. Cluster moves keep the
+collision-adjusting helpers of the old classes (:mod:`gg.utils_cluster`); the rotation normal defaults to the plane
+through the support atoms bonded to the cluster.
 
 Creating New Modifiers with ParentModifier
 ------------------------------------------
@@ -228,7 +103,7 @@ Use this pattern:
 .. code-block:: python
 
   from ase import Atoms
-  from gg.modifiers.modifiers import ParentModifier
+  from gg.transform.proposal import ParentModifier
   from gg.utils import NoReasonableStructureFound
 
   class RaiseTopLayer(ParentModifier):
@@ -280,7 +155,7 @@ For modifiers that can return many candidates (``print_movie=True`` workflows), 
 
 This pattern ensures your custom modifier honors ``unique_method`` and ``unique_depth`` consistently.
 
-.. autoclass:: gg.modifiers.modifiers.ParentModifier
+.. autoclass:: gg.transform.proposal.ParentModifier
   :members: get_modified_atoms, atoms
   :undoc-members:
   :show-inheritance:
