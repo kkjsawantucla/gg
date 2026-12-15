@@ -135,6 +135,8 @@ The `gg.modifiers` package is retired: `Add`/`AddBi`/`Remove` are `gg.transform.
 * Interchangeable modifier-selection policies (`modifier_policy`; default unchanged, UCB/Thompson/contextual are experimental).
 * Optional geometry-aware structure uniqueness (`geometry`), calibrated on a labelled benchmark.
 * Evaluation counters, and a reproducible benchmark suite in `benchmarks/` (results and caveats in `docs/research/`).
+  Cloud MLIP benchmarks run from one GitHub Actions workflow, *gg — Run Benchmark* (dry-run / run / resume),
+  with a durable expenditure ledger; see `benchmarks/cloud/OPERATIONS.md`.
 
 ## Usage
 Command line: `gg --help`. Python API and documentation: https://graph-gcbh.readthedocs.io/en/latest/index.html

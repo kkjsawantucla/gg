@@ -1,207 +1,218 @@
-# gg MLIP benchmarks on Modal: operations, security and expenditure control
+# gg MLIP benchmarks on Modal: operations, expenditure control and security
 
-GitHub Actions is the control interface. Nothing paid runs on a laptop, from a pull request, or automatically.
+GitHub Actions is the control interface. Nothing paid runs from a laptop, from a pull request, or automatically.
 
 ```
-Bench 0: MACE CPU compatibility   (GitHub CPU runner, $0 Modal, no credentials)
-Bench 1: plan (no cost)           (GitHub runner, no credentials)   -> manifest + estimate + plan hash (artifact)
-Bench 2: execute (paid)           (main only, environment `modal-research`, reviewers) -> ledger admission -> Modal
-Bench 3: retrieve results         (environment `modal-research`, starts no compute)    -> report artifact
-Bench 4: cancel / reconcile       (environment `modal-research`, starts no compute)
-CI                                (every push / PR, incl. forks: offline tests, EMT smoke, mocked Modal; no secrets)
+gg — Run Benchmark                 dry-run | run | resume       the only workflow you normally use
+gg — Benchmark control (emergency) status | cancel | reconcile | recover | record-billing | storage recovery
+gg — MACE CPU compatibility (free) model compatibility on a GitHub CPU runner; no credentials
+CI                                 every push / PR (incl. forks): tests, EMT smoke, mocked full lifecycle; no secrets
 ```
 
-## 1. One-time manual configuration
+## 1. Running a benchmark
 
-Nothing below can be done from repository files; do it in the web UIs. Never paste tokens into issues, PRs,
-commits or chat.
+**Actions → "gg — Run Benchmark" → Run workflow** on `main`:
 
-### Modal
+| input | meaning |
+|---|---|
+| operation | `dry-run` (free plan + estimate), `run` (paid), `resume` (continue a run) |
+| stage | `full` = calibration → placement → search automatically; or one stage |
+| system / model / head / gpu / precision | scientific configuration (allowlisted) |
+| budget_usd | the most this run may commit, **all stages, deployment and smoke check included** (≤ $5.00) |
+| n_seeds / search_budget | maximum paired seeds (whole blocks are dropped to fit) / force evaluations per search |
+| retry_failed | allow resubmitting batches that failed earlier (paid; off by default) |
+| run_key | `resume` only: the key shown in the earlier run's summary (`gh<run id>`) |
 
-1. **Environment.** Modal dashboard → *Settings → Environments* → create `gg-research`. Do not reuse an existing
-   environment (the AxiomMatter apps, volumes and secrets live elsewhere and are never touched by this code).
-2. **Spending limit (hard backstop).** *Settings → Usage & Billing*: set a workspace spending limit / alert at or
-   slightly above the pilot cap (e.g. $6). The application ledger is an *estimate*; this limit is the only hard
-   provider-side ceiling.
-3. **Service user and token.** *Settings → Service users* (or *Members → Service users*, depending on the plan):
-   create a dedicated service user, e.g. `gg-github-actions`, and create a token for it. If your plan supports
-   environment-scoped permissions, grant it access to `gg-research` only. **Unverified here:** whether your Modal
-   plan offers service users and per-environment restriction; if it does not, the token has workspace-wide access and
-   isolation relies on (a) this code using only `--env gg-research` and the `gg-mlip-bench*` names and (b) the GitHub
-   environment's required reviewers. Prefer a separate Modal workspace for research in that case.
-4. Nothing else by hand. The benchmark's storage is provisioned by the explicit initialization stage (section 1a);
-   no code path creates storage implicitly (`create_if_missing` is never used). The token must be allowed to list,
-   create and read/write Volumes and Dicts **in `gg-research`**; nothing in any other environment (e.g. `main`) is
-   listed, created or modified: the code refuses any environment other than `gg-research`.
+What happens:
 
-### GitHub (repository settings)
+1. Job **plan** (no credentials, no approval): validates inputs, plans every stage that can be planned, and writes
+   the estimate to the job summary. For `dry-run` that is all.
+2. Job **benchmark** (`run`/`resume`; waits for the `modal-research` environment approval) runs the lifecycle
+   (`python -m benchmarks.cloud run`, `benchmarks/cloud/lifecycle.py`):
 
-1. **Environment** *Settings → Environments → New environment* `modal-research`:
-   * *Deployment branches and tags*: **Selected branches → `main` only**.
-   * *Required reviewers*: yourself (and optionally a second maintainer); enable *Prevent self-review* if a second
-     reviewer exists. Every execute / retrieve / cancel run then waits for an explicit approval click.
-   * *Environment secrets*: `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` from step Modal-3. Do **not** create them as
-     repository or organization secrets.
-2. **Branch protection / ruleset for `main`**: require pull requests and the `CI` check; block force pushes and
-   deletion. This is what makes "runs from main" mean "runs reviewed code".
-3. **Actions settings** (*Settings → Actions → General*):
-   * *Workflow permissions*: **Read repository contents** (default token read-only); do not allow Actions to create
-     or approve pull requests.
-   * *Fork pull request workflows*: **Require approval for all external contributors** (fork runs never get
-     secrets anyway, but this also avoids burning runner minutes).
-   * Optionally *Allow only actions from GitHub and select non-GitHub actions*; every action used here is an
-     official `actions/*` action pinned to a commit SHA.
-4. **Artifacts are public** in a public repository. They contain manifests, reports, structures, ledger events
-   (no credentials; every upload step runs `benchmarks.cloud.gha scan` first, which fails on credential values,
-   token patterns or checkpoint files).
+   ```
+   resources: assess -> GitHub-side ledger evidence -> initialize what is missing (refuse on storage loss)
+   reconcile outstanding work (settle finished calls, cancel overdue ones)
+   for stage in calibration, placement, search:
+       plan    calibration from assumed throughput; placement/search from the throughput *measured* by calibration
+       deploy  once per run (scale-to-zero app)          -- reserved in the ledger
+       smoke   once per (commit, GPU, model)             -- reserved in the ledger; no batch before it passes
+       submit  admit each batch in the ledger, then spawn (detached, idempotent)
+       monitor poll every 60 s; settle from worker markers
+       retrieve results, aggregate, report, figures; calibration also stores throughput for later runs
+   reconcile, report, upload (only after the credential scan passes)
+   ```
 
-## 1a. Modal resource initialization
+3. The job summary shows configuration, commit, stage table (completed / running / failed / pending batches,
+   estimate, reservation, throughput source, plan hash), model and checkpoint provenance, this run's and the
+   campaign's expenditure, scientific results, artifacts, and whether the run can be resumed. Artifacts:
+   `bench-report-<run key>-<attempt>` (reports, metrics, figures, manifests, structures) and
+   `bench-ledger-pilot-<run id>-<attempt>` (ledger copy; backup evidence).
 
-| resource (environment `gg-research`) | kind | role | if missing |
-|---|---|---|---|
-| `gg-mlip-bench-results` | Volume | **history**: results, invocation markers, ledger snapshots, `/init/<campaign>.json` | before the campaign began: created by init; afterwards: **refused** (`results_lost`) |
-| `gg-mlip-bench-models` | Volume | checkpoint cache | re-created by init at any time |
-| `gg-mlip-bench-ledger-<campaign>` | Dict | **expenditure ledger** (`ev:*` events, `meta:init`) | before the campaign began: created by init; afterwards: **refused** (`ledger_lost`) |
-| app `gg-mlip-bench` | deployment | workers | deployed by Bench 2 after init and preflight; the app only *attaches* to the Volumes |
+**Longer than one GitHub job (6 h).** The lifecycle stops waiting after 300 min, leaves everything durable (ledger +
+run record on the results Volume) and reports *incomplete — resumable*. Run the workflow again with operation
+`resume` and the run key. `resume` uses the *recorded* scientific configuration, never resubmits active or
+completed batches, and plans remaining stages with the same authorization as first planned. With budget `0` it only
+collects results.
 
-*Initialization* (`python -m benchmarks.cloud.orchestrate init`) is idempotent. It runs automatically as the step
-**"Initialize Modal resources"** of *Bench 2: execute*, i.e. only inside the reviewer-gated `modal-research`
-environment, after the plan was verified and before preflight and deployment. It can also be run on its own with
-*Bench 4* action `initialize`. It creates only missing resources (`objects.create(..., allow_existing=True)`, safe
-when two runs race), writes one random `init_id` into the ledger (atomic insert-if-absent, so concurrent runs
-converge on one id) and into the init marker on the results Volume, and then re-checks that everything is consistent.
+**Reuse.** Batch and job ids are content hashes. A later run with the same scientific configuration skips completed
+batches and reuses their results from the Volume; with `stage=full` a stored calibration for the same model,
+precision and GPU is reused instead of being measured again.
 
-States reported by *Bench 4* action `resources` (read-only):
+**Locally**, without GitHub or Modal: `python -m benchmarks.mlip.run --campaign smoke --device cpu` runs the same
+scientific jobs; `python -m benchmarks.cloud dry-run --stage full --budget-usd 3` plans and estimates a cloud run.
 
-| state | meaning | what happens / what to do |
+## 2. Emergency control
+
+**Actions → "gg — Benchmark control (emergency)"**. Never starts paid work. It is *not* in the benchmark's
+concurrency group (it does not wait behind a running benchmark), needs no earlier workflow run, and `status`,
+`cancel`, `reconcile` and `recover` never download GitHub artifacts.
+
+| action | effect |
+|---|---|
+| `status` | read-only: storage state, outstanding attempts with their live provider state, expenditure |
+| `cancel` (confirm `CANCEL`) | target = run key or attempt id: cancel those calls. No target: **stop the Modal app** (works even if the ledger is unreadable) and cancel every outstanding attempt |
+| `reconcile` | settle finished calls, record invocations, cancel overdue calls |
+| `recover` (target = run key) | `resume` with budget 0 and no waiting: collect existing results into a report |
+| `record-billing` | enter verified provider billing from the Modal usage page |
+| `initialize` | create missing storage (also done automatically by `run`) |
+| `release-ambiguous` (confirm `RELEASE`) | release ambiguous submissions with no worker marker after 2 h |
+| `restore-ledger` (confirm `RESTORE`) | re-insert a lost ledger from the snapshot / artifact evidence (digest-checked) |
+| `acknowledge-results-loss` (confirm `ACKNOWLEDGE`) | continue with a new, empty results Volume; the ledger is kept |
+
+Cancelling the *Run Benchmark* workflow also cancels its Modal calls: the lifecycle catches the cancellation signal,
+and an `if: cancelled()` step runs `cancel --target <run key>`. If the runner dies abruptly, provider-side limits
+still bound the damage: every worker invocation is killed by Modal after 1800 s and retried at most once; the smoke
+check has a 600 s timeout and no retries; and any call still running `OVERDUE_S` (≈ 1 h 40 min) after submission is
+cancelled by the next reconciliation (any `run`, `resume`, `reconcile`).
+
+## 3. Expenditure control
+
+* **Estimated** (planning), **reserved** (held before submission: step-limit runtime + start-up + model load,
+  × (1 + retries), timeouts at the full limit) and **verified** (provider billing, entered manually) are kept apart
+  everywhere.
+* Every paid operation is reserved in the durable ledger **before** it starts — batches, the GPU smoke check and the
+  deployment (image build, charged at CPU rates). Each is charged against the run's authorization (`budget_usd`,
+  enforced on all attempts with the run key) and the campaign cap ($5, cumulative over all runs, failures, retries,
+  cancellations). Stage allocations (`configs/pilot.yaml`) cap each stage's plan.
+* Because smoke check and deployment are charged to the run, a calibration-only run needs about $0.57 although the
+  calibration plan itself reserves $0.34.
+* Duplicate prevention: batch ids are content hashes; the ledger refuses a batch that is active or completed, so a
+  re-run, a resume or two concurrent runs cannot submit it twice. A batch that failed (or was cancelled in the same
+  run) is resubmitted only with `retry_failed`.
+* A submission whose outcome is unknown is **ambiguous**: its reservation is held and it blocks resubmission until
+  reconciliation observes it or an operator releases it.
+* Failed and cancelled attempts keep their full reservation (invocations that crash before writing a marker are
+  invisible); completed attempts are charged from observed invocations, unknown runtimes at the timeout.
+* Missing or uncertain history never counts as zero: if the ledger cannot be read, is shorter than its snapshot or
+  its artifact evidence, or diverges from either, **nothing is admitted**.
+
+**Limitation (no exact ceiling).** Settled amounts are estimates from list rates (`budget.DEFAULT_RATES`; verify at
+modal.com/pricing) and measured wall time. Billing granularity, image builds, container start-up, idle scale-down,
+price changes and invocations that die before writing a marker are approximated or reserved for, not measured. The
+**Modal workspace spending limit** (section 5) is the only hard provider-side ceiling; verified billing is
+authoritative.
+
+## 4. Durable ledger and recovery
+
+**Authority.** An append-only event log in the Modal Dict `gg-mlip-bench-ledger-<campaign>` (environment
+`gg-research`). Each event claims slot `n` with `Dict.put(key, value, skip_if_exists=True)` (server-side atomic
+insert-if-absent); a writer that loses the race re-reads, re-checks budget and duplicates, and retries. No locks.
+
+**Integrity.** Histories are summarised by a *hash chain* over event content (`budget.chain_digest`; it also covers
+events written before the chain existed). Two histories agree up to length *n* exactly when their digests at *n*
+agree. Every comparison uses digests, never the event count alone, so a truncated, rewritten or divergent history is
+detected even when it is as long as the true one.
+
+**Backups.** (1) After every Modal-touching step the full log and its checkpoint are written as a snapshot to the
+results Volume; a snapshot is only ever replaced by a history that *extends* it. (2) Every benchmark and control run
+uploads the ledger as an artifact (`bench-ledger-pilot-*`; legacy `bench-execute-*` and `bench-results-*` artifacts
+of the retired workflows are read too). Artifacts are read **only** when (re)initializing storage, to detect loss of
+all Modal storage; only artifacts of `workflow_dispatch` runs of the benchmark workflows on `main` of this repository
+are considered; each copy is validated, and all copies must agree (digest) or the result is `divergent`.
+
+| storage state | meaning | what happens |
 |---|---|---|
-| `fresh` | nothing exists, no evidence of a campaign anywhere | init creates everything |
-| `partial` | an earlier init stopped half-way; no expenditure event or snapshot exists | init completes it (adopting an existing `init_id`) |
-| `cache_missing` | only the checkpoint cache is gone | init re-creates it (checkpoints are downloaded again, SHA-256 verified) |
-| `ready` | present and consistent | preflight passes |
-| `ledger_lost` | the campaign began (init marker, snapshot, or ledger events in trusted GitHub artifacts) but the ledger Dict is missing, empty, shorter than its snapshot or carries another `init_id` | init and every paid step **refuse**. Run *Bench 4* `restore-ledger` (confirm `RESTORE`): events are re-inserted from the Volume snapshot or, if the Volume is gone too, from the largest ledger in trusted artifacts |
-| `results_lost` | the ledger has history but the results Volume or its init marker is gone | **refused**. Results and snapshots cannot be re-created. *Bench 4* `acknowledge-results-loss` (confirm `ACKNOWLEDGE`) creates a new empty results Volume marked `results_recreated`; the ledger is kept |
+| `fresh` | nothing exists and no evidence of a campaign anywhere | `run` initializes; **refused** if artifact evidence is unavailable or incomplete (earlier expenditure cannot be ruled out) |
+| `partial` | an earlier initialization stopped half-way; no history exists | completed (adopting an existing init id) |
+| `cache_missing` | only the checkpoint cache is gone | re-created |
+| `ready` | present and consistent | proceeds; unavailable artifact evidence is only a warning (the Dict is authoritative) |
+| `ledger_lost` | the campaign began (marker, snapshot or artifacts) but the Dict is missing, shorter, or has another init id | **refused**; control `restore-ledger` |
+| `divergent` | Dict, snapshot or artifact evidence disagree on history | **refused**; investigate manually, nothing is resolved automatically |
+| `results_lost` | the ledger has history but the results Volume or its init marker is gone | **refused**; control `acknowledge-results-loss` |
 
-**Evidence outside Modal.** Every Modal-touching workflow uploads `ledger_events.json` as an artifact. Bench 2 and
-Bench 4 read the newest benchmark artifacts (only those of `workflow_dispatch` runs of the benchmark workflows on
-`main` in this repository; fork pull-request artifacts are ignored) before initializing. If those show expenditure
-history while Modal holds nothing, the state is `ledger_lost`, not `fresh`. Limitation: artifacts expire after 90
-days; after that, loss of *all* Modal storage is indistinguishable from a fresh environment.
+Limitation: artifacts expire after 90 days; after that, loss of *all* Modal storage is indistinguishable from a
+fresh environment. No code path deletes Volumes, resets the ledger or discards campaign data.
 
-**Errors.** A missing environment, missing resources and missing permissions produce messages naming the
-environment, the resource and the fix (create `gg-research`, run initialization, check the service-user token).
-Preflight (`orchestrate preflight`) and retrieval never create anything: they stop with
-`Modal resources not ready: <state> (<reason>); <what to do>` (exit code 5).
+**Artifact download.** `GET /repos/.../actions/artifacts/{id}/zip` answers `302` with a short-lived signed Azure
+Blob Storage URL. `gha.GitHubClient` never follows redirects automatically: it sends the token only to
+`https://api.github.com`, validates each redirect target (HTTPS, `*.blob.core.windows.net` /
+`*.actions.githubusercontent.com`, no userinfo, at most 3 hops), fetches it **without** credentials, retries
+transport errors / 429 / 5xx at most 3 times with back-off, never prints signed query strings, and distinguishes
+`auth`, `missing`, `expired`, `corrupt`, `network` and `redirect` failures. Custom code remains necessary because
+`actions/download-artifact` and `gh run download` need a known run id, while the evidence has to be discovered across
+runs.
 
-**First execution failure, Dec 2026.** Preflight read the results Volume before anything had created it. Only
-`modal deploy` created Volumes then, and deployment ran after preflight. It failed with `NotFoundError: Volume
-'gg-mlip-bench-results' not found in environment 'gg-research'`. Fixed by the explicit initialization stage above.
-Nothing had been admitted or submitted, so no expenditure occurred and no ledger existed. The next Bench 2 run
-initializes the environment as `fresh`.
+## 5. One-time configuration (web UIs; never paste tokens anywhere else)
 
-**Worker start-up loop, Dec 2026.** After the first deployment every worker container failed in Modal's "runtime
-initialization" within about a second and printed no logs. Modal kept starting new containers for the queued
-calls. The image set `PYTHONPATH=/root/src`, replacing the import path the Modal runtime relies on. Fixes:
-* The image no longer sets `PYTHONPATH`. Code ships with `Image.add_local_python_source("gg", "benchmarks")`, and a
-  test forbids the override.
-* Bench 2 runs an **image smoke check** after deploying and before submitting any batch. The check is one GPU call
-  with no retries and a 600 s timeout. It imports gg/torch/MACE, loads the checkpoint (SHA-256 checked) and computes
-  one energy. If no result arrives within 8 minutes the call is **cancelled** and nothing is submitted. It runs once
-  per (commit, GPU, model) and is charged to the campaign cap (it uses its own run budget, so the stage budget is
-  untouched).
-* To stop a loop that is already running: Modal dashboard → `gg-research` → `gg-mlip-bench` → **Stop app**, then
-  *Bench 4* `cancel` so the ledger records the cancellation. Preflight refuses new work while attempts from an older
-  commit are outstanding.
+**Modal.** (1) Create the environment `gg-research` (*Settings → Environments*); never reuse another environment.
+(2) Set a workspace spending limit / alert slightly above the campaign cap (e.g. $6) — the hard backstop. (3) Create a
+service user (e.g. `gg-github-actions`) and a token; restrict it to `gg-research` if your plan allows. **Unverified:**
+whether your plan offers service users and per-environment restriction; otherwise isolation relies on this code
+refusing every environment but `gg-research` and on the GitHub environment's reviewers. (4) Nothing else: storage is
+created by the lifecycle's initialization; `create_if_missing` is never used.
 
-## 2. Launching the first experiment (all in the GitHub web UI)
+**GitHub.** (1) *Settings → Environments* → `modal-research`: deployment branches **`main` only**, **required
+reviewers**, environment secrets `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET` (not repository secrets). Every
+benchmark run and every control action waits for an approval click. (2) Branch protection on `main`: pull requests
+and the `CI` check required; no force pushes. (3) *Settings → Actions → General*: workflow token **read-only**;
+require approval for fork pull-request workflows. (4) Artifacts of a public repository are public; every upload is
+preceded by `gha.scan`, and upload steps run only if the scan **succeeded**.
 
-0. **Stage 0 (free).** *Actions → "Bench 0: MACE CPU compatibility" → Run workflow* (`main`, model
-   `mace-mp-0-small`, head `none`). Then again with `mace-mh-1` / `oc20_usemppbe`. Check the job summary: all
-   required checks PASS, checkpoint SHA-256 equals the pinned value.
-1. **Plan calibration.** *Actions → "Bench 1: plan (no cost)"*: stage `calibration`, model `mace-mp-0-small`,
-   head `none`, GPU `L4`, precision `float32`, budget `0.50`, n_seeds `1`, calibration_run_id empty.
-   The job summary shows the batches, estimated and reserved cost and the **plan hash**. Nothing was contacted.
-2. **Execute calibration.** *Actions → "Bench 2: execute (paid)" → Run workflow* on `main`: plan run id (the number
-   in the plan run's URL), the plan hash, budget `0.50`, confirm `EXECUTE`. Approve the `modal-research` deployment
-   when prompted. The job verifies and re-generates the plan, **initializes the Modal resources** (first run:
-   creates the two Volumes and the ledger Dict; later runs: no-op, or refusal on storage loss), runs preflight,
-   deploys the scale-to-zero app, admits each batch in the durable ledger and spawns it, then exits (work continues
-   on Modal). Optional: run *Bench 4* action `resources` first to see the state without changing anything.
-3. **Retrieve.** After ~15–30 min: *"Bench 3: retrieve results"* with the same plan run id. Re-run until the
-   summary shows all batches completed. The artifact `bench-results-<run>` holds the report and `throughput.json`.
-4. **Plan stage 2 (placement)** with budget ≤ `2.00` and `calibration_run_id` = the retrieve run's id. Sizing now
-   uses the measured GPU throughput. If even two complete paired seeds do not fit, planning **refuses** and prints
-   the minimum expenditure. Then execute and retrieve as in 2–3.
-5. **Stage 3 (search)** likewise with budget ≤ `1.50` (`search_budget` optional).
-6. After the month closes, enter the real cost: *"Bench 4"* → `record-billing`, `usd` from the Modal usage page,
-   `period` e.g. `2026-12`. Reports then show verified billing next to the estimates.
-
-To stop work: *"Bench 4"* → `cancel` (all outstanding, or one attempt id). Cancelled attempts keep their full
-reservation until verified billing is entered (a cancelled call may already have consumed time).
-
-## 3. Expenditure accounting
-
-* **Estimated** (plan), **reserved** (held before submission: step-limit runtime + start-up + model load, × (1 +
-  retries), timeouts at the full limit) and **verified** (manually entered provider billing) are reported separately.
-* Every attempt is a separate, append-only record. A retry of a failed batch is a new attempt and needs
-  `--retry-failed`; the failed attempt's charge stays in the cumulative total.
-* Every provider-side invocation (each Modal retry) writes a uniquely named marker on the results volume at start and
-  end; reconciliation turns markers into ledger events. Completed attempts are charged from observed invocations
-  (unknown runtimes at the timeout); failed and cancelled attempts keep the full reservation because invocations
-  that crash before writing a marker are invisible.
-* A submission that raises is **ambiguous**: the reservation is kept and the batch cannot be resubmitted. Bench 4
-  `release-ambiguous` (confirm `RELEASE`) releases it only if no worker marker appeared within 2 h.
-* Caps: per-run authorized budget (workflow input), per-stage allocation (`configs/pilot.yaml`), campaign cap ($5,
-  cumulative over all stages, failures, retries and cancellations), and the Modal workspace limit.
-* **No exact financial guarantee** is claimed: rates are list-price approximations (`budget.DEFAULT_RATES`, verify at
-  modal.com/pricing), image builds and idle scale-down seconds are not modelled.
-
-### Durable ledger: design decision
-
-Requirements: atomic admission across ephemeral runners, append-only history, cross-workflow duplicate prevention,
-fail-closed behaviour, minimal infrastructure. Chosen: an **append-only event log in a Modal Dict** with optimistic
-concurrency. Each event claims sequence slot `n` with `Dict.put(key, value, skip_if_exists=True)`, a server-side
-atomic insert-if-absent; a writer that loses the race re-reads, re-checks its invariant (budget, duplicates) and
-retries. No locks, no lease expiry, no read-modify-write of a shared document. It uses the Modal token the execution
-workflow already holds, in the same `gg-research` environment.
-
-Rejected: a Modal **Volume** file (concurrent commits are last-writer-wins, not transactional); the GitHub
-repository or artifacts (not transactional, and would need write tokens); an external database (new credentials
-and infrastructure for a $5 pilot). Risk: Modal Dict entries can expire after long inactivity. Mitigations: every
-Modal-touching workflow writes a full snapshot to the results volume and as an artifact; if the Dict holds fewer
-events than the newest snapshot, the store raises and admission fails closed (restore with
-`benchmarks.cloud.ledger_store.restore`). GitHub `concurrency: modal-ledger-pilot` additionally serializes
-execute/retrieve/cancel runs; the ledger does not rely on it.
-
-## 4. Security review of the workflows
+## 6. Security review
 
 | workflow | trigger | secrets | token permissions | notes |
 |---|---|---|---|---|
-| `ci.yml` | push to main, pull_request (forks) | none | contents: read | no environment; can never reach Modal |
-| `mlip-cpu-smoke.yml` | workflow_dispatch | none | contents: read | downloads the checkpoint from upstream; SHA-256 pinned; never uploads it |
-| `bench-plan.yml` | workflow_dispatch, main only | none | contents, actions: read | calibration artifact accepted only from a successful dispatch of bench-retrieve.yml on main in this repo; parsed as JSON |
-| `bench-execute.yml` | workflow_dispatch, main only | env `modal-research` | contents, actions: read | plan artifact accepted only from bench-plan.yml dispatch on main **at the same commit**; plan re-generated from the checkout and hash-compared; budget, `EXECUTE` confirmation, reviewers |
-| `bench-retrieve.yml` | workflow_dispatch, main only | env `modal-research` | contents, actions: read | checks out the manifest's commit only if it is an ancestor of main |
-| `bench-cancel.yml` | workflow_dispatch, main only | env `modal-research` | contents, actions: read | never starts compute; `initialize` / `restore-ledger` / `acknowledge-results-loss` touch only `gg-research` benchmark storage; the latter two need typed confirmations |
+| `ci.yml` | push to main, pull_request (forks) | none | contents: read | no environment; cannot reach Modal |
+| `mlip-cpu-smoke.yml` | workflow_dispatch | none | contents: read | checkpoint SHA-256 pinned, never uploaded |
+| `benchmark.yml` job `plan` | workflow_dispatch | none | contents: read | offline planning only |
+| `benchmark.yml` job `benchmark` | workflow_dispatch, `main` only | env `modal-research` | contents, actions: read | reviewers; paid only with a positive budget |
+| `bench-control.yml` | workflow_dispatch, `main` only | env `modal-research` | contents, actions: read | never starts compute; destructive actions need typed confirmation |
 
-* No `pull_request_target`, no `workflow_run`, no `issue_comment`/label/issue triggers: contributor-controlled
-  events cannot start privileged jobs.
-* All inputs go through `benchmarks/cloud/gha.py` (allowlists / regular expressions) via environment variables; no
-  `${{ inputs.* }}` appears inside a `run:` script.
-* Secrets are set only as *step* environment variables of the steps that call Modal (and the artifact scanner, which
-  compares against their values without printing them). `persist-credentials: false` on every checkout.
-* All actions pinned to commit SHAs: checkout v7.0.1 `3d3c42e5`, setup-python v7.1.0 `6d4fd22b`, upload-artifact
-  v7.0.2 `cf430e03`, download-artifact v8.0.2 `9000827c` (resolved from the official tags; review before merging).
-* Checked with `actionlint` 1.7.12 (+ shellcheck) and `zizmor` 1.33.1 (no findings; auditor persona: only
-  naming/documentation notes).
-* Workers have no Modal secrets attached and verify that the payload's commit equals the deployed image's commit.
-* Residual risks: the Modal token is as powerful as the Modal plan allows (see Modal-3); a maintainer with write
-  access to `main` can change these workflows (mitigated by branch protection and reviewers).
+* No `pull_request_target`, `workflow_run`, comment, label or issue triggers: contributor-controlled events cannot
+  start privileged jobs. Fork pull requests never see the environment secrets.
+* Inputs reach scripts only through environment variables and are validated by `gha.validate` (allowlists, regular
+  expressions; run keys `gh<digits>`); no `${{ ... }}` expression appears inside any `run:` script (enforced by a
+  test).
+* Upload steps are conditional on `steps.scan.outcome == 'success'` (enforced by a test). Reports, summaries, status
+  files and diagnostics pass through `gha.redact` (credential values, token patterns, URL query strings).
+* Untrusted history cannot authorize spending: throughput used for sizing comes only from the results Volume written
+  by this code (no longer from artifacts); artifact evidence can only make the storage assessment *more*
+  conservative.
+* `modal deploy` runs without `GH_TOKEN`; workers have no secrets and refuse payloads planned for another commit.
+* Actions pinned to commit SHAs (checkout v7.0.1, setup-python v7.1.0, upload-artifact v7.0.2); checkout never
+  persists credentials. Checked with `actionlint`.
+* Residual risks: the Modal token is as powerful as the Modal plan allows; maintainers with write access to `main`
+  can change these workflows (branch protection, reviewers).
 
-## 5. Reproducibility records
+## 7. Incident history (December 2026)
 
-Each manifest records: gg commit, legacy gg 0.8.0 reference commit (`legacy_commit`, `3d38e6a`, exported into the image), campaign-config
-SHA-256, plan inputs, model id/head/dtype, checkpoint URL + SHA-256 + license, environment fingerprint (hashes of
-`modal_app.py`, `worker.py`, `requirements/modal-worker.txt`), GPU type, limits, rates, seeds and every job spec.
-Each job result records provenance (checkpoint hash, mace/torch versions, CUDA device name) and per-category model
-execution counts. Checkpoints are cached only in the private Modal volume `gg-mlip-bench-models`.
+| run | what happened | resolution |
+|---|---|---|
+| 49555148471 | preflight read the results Volume before anything had created it (`NotFoundError`) | explicit, idempotent initialization (PR #69); now the lifecycle's first phase |
+| 49581880516 | calibration attempt `3ace7f27fdb44f3b` (call `fc-01M9X6Q0Z2F1FW7NMQ9N0J6957`, reserve $0.336) submitted at `45fa859`, before the start-up-loop fix | worker containers failed in runtime initialization (image overrode `PYTHONPATH`; fixed in PR #70) |
+| 49582894420 | retrieval 2 min later: still `submitted`, no worker marker | the call can never finish; it now blocks redeployment (outstanding work from another commit). The next `run`, `resume` or control `reconcile` cancels it as **overdue** (no compute), settles it as cancelled and keeps its reservation until verified billing is entered |
+| 49630728868 | ledger-evidence step: HTTP 401 | `urllib` re-sent `Authorization: Bearer` to the signed Azure URL after GitHub's 302; fixed by the credential-scoped client (section 4) |
+
+After the fix, check the outcome with control action `status`, then enter the month's verified billing with
+`record-billing`.
+
+## 8. Reproducibility records
+
+Each manifest records the gg commit, the legacy gg 0.8.0 reference commit, campaign-config SHA-256, plan inputs,
+model/head/dtype, checkpoint URL + SHA-256 + license, environment fingerprint (hashes of `modal_app.py`, `worker.py`,
+`requirements/modal-worker.txt`), GPU, limits, rates, seeds and every job spec; manifests are stored on the results
+Volume (`/<campaign>/manifests/<plan hash>.json`) and in the report artifact. Each run record
+(`/<campaign>/runs/<run key>.json`) lists its configuration, authorizations and stage plans. Each job result
+records provenance (checkpoint hash, mace/torch versions, CUDA device) and per-category model execution counts.
+Checkpoints are cached only in the private Modal Volume `gg-mlip-bench-models`.

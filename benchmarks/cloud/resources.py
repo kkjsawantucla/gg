@@ -10,7 +10,7 @@ name                                kind      role
 ``gg-mlip-bench-ledger-<campaign>`` Dict      **ledger**: append-only expenditure events (``ev:*``) + ``meta:init``
 ==================================  ========  ===========================================================
 
-Only :func:`initialize` creates anything, and only when the execution workflow (or Bench 4 ``initialize``) runs it
+Only :func:`initialize` creates anything, and only when the benchmark lifecycle (or control action ``initialize``) runs it
 explicitly. Every other code path opens resources *without* ``create_if_missing`` and fails with an actionable
 message if they are absent.
 
@@ -28,6 +28,12 @@ results Volume. :func:`assess` classifies the stored state:
                    from the snapshot with an explicit, separately confirmed operation
 ``results_lost``   the ledger has begun but the results Volume or its init marker is gone -> **refused**; results and
                    snapshots cannot be re-created; an operator may acknowledge the loss explicitly
+``divergent``      the ledger, its snapshot and/or external evidence disagree on recorded history (different hash-chain
+                   digests at a common length) -> **refused**; never resolved automatically
+
+Histories are compared by their hash-chain digest (:func:`benchmarks.cloud.budget.chain_digest`), never by length
+alone. *External evidence* is the checkpoint of the ledger copies uploaded as GitHub artifacts by earlier runs
+(:mod:`benchmarks.cloud.gha`); it can only make the assessment more conservative.
 """
 from __future__ import annotations
 
@@ -36,6 +42,7 @@ import threading
 import time
 import uuid
 
+from benchmarks.cloud.budget import chain_digest, checkpoint, extends, validate_events
 from benchmarks.cloud.worker import VOL_MODELS, VOL_RESULTS
 
 ALLOWED_ENVIRONMENTS = ("gg-research",)   # environment isolation: never `main` or any other environment
@@ -98,9 +105,10 @@ class MemoryResources:
             d[key] = value
             return True
 
-    def dict_count(self, name, prefix):
+    def dict_events(self, name):
         with self.lock:
-            return sum(1 for k in self.objs[("dict", name)] if k.startswith(prefix))
+            d = self.objs[("dict", name)]
+            return [d[k] for k in sorted(k for k in d if k.startswith("ev:"))]
 
     def read_file(self, vol, path):
         with self.lock:
@@ -159,9 +167,9 @@ class ModalResources:
     def dict_put_if_absent(self, name, key, value):
         return bool(self._call(f"write dict {name}", self._dict(name).put, key, value, skip_if_exists=True))
 
-    def dict_count(self, name, prefix):
-        return sum(1 for k in self._call(f"read dict {name}", self._dict(name).keys)
-                   if isinstance(k, str) and k.startswith(prefix))
+    def dict_events(self, name):
+        items = self._call(f"read dict {name}", lambda: dict(self._dict(name).items()))
+        return [items[k] for k in sorted(k for k in items if isinstance(k, str) and k.startswith("ev:"))]
 
     def read_file(self, vol, path):
         v = self.modal.Volume.from_name(vol, environment_name=self.env)
@@ -193,28 +201,50 @@ def _json(b):
     return json.loads(b) if b else None
 
 
-def assess(api, campaign: str, prior_events: int = 0) -> dict:
-    """Read-only classification of the stored state (see module docstring). Creates nothing."""
+def _snapshot_cp(snap):
+    if not snap:
+        return None
+    return {"n_events": int(snap.get("n_events", 0)), "digest": snap.get("digest")}
+
+
+def assess(api, campaign: str, evidence: dict | None = None) -> dict:
+    """Read-only classification of the stored state (see module docstring). Creates nothing.
+
+    ``evidence``: checkpoint (``{"n_events", "digest"}``) of the longest consistent ledger found in trusted GitHub
+    artifacts, or ``None`` when none was found."""
     ledger = LEDGER_DICT.format(campaign=campaign)
     have_vol, have_models, have_dict = (api.exists("volume", VOL_RESULTS), api.exists("volume", VOL_MODELS),
                                         api.exists("dict", ledger))
     marker = _json(api.read_file(VOL_RESULTS, marker_path(campaign))) if have_vol else None
     snap = _json(api.read_file(VOL_RESULTS, snapshot_path(campaign))) if have_vol else None
     meta = api.dict_get(ledger, "meta:init") if have_dict else None
-    n_events = api.dict_count(ledger, "ev:") if have_dict else 0
-    n_snap = int((snap or {}).get("n_events", 0))
-    n_snap = max(n_snap, int(prior_events))
-    out = {"campaign": campaign, "prior_events_github": int(prior_events), "results_volume": have_vol, "models_volume": have_models, "ledger_dict": have_dict,
-           "marker": marker, "ledger_meta": meta, "ledger_events": n_events, "snapshot_events": n_snap}
-    begun_results = bool(marker) or n_snap > 0 or prior_events > 0  # Volume evidence, or GitHub artifacts
-    begun_ledger = n_events > 0                                    # evidence kept in the ledger
-    if begun_results and (not have_dict or meta is None or n_events < n_snap or
-                          (marker and meta.get("init_id") != marker.get("init_id"))):
-        why = ("ledger Dict missing" + (f" (GitHub artifacts hold {prior_events} events)" if prior_events else "")
+    events = api.dict_events(ledger) if have_dict else []
+    snap_cp, ev_cp = _snapshot_cp(snap), (evidence or None)
+    n_snap = int((snap_cp or {}).get("n_events", 0))
+    n_evid = int((ev_cp or {}).get("n_events", 0))
+    out = {"campaign": campaign, "results_volume": have_vol, "models_volume": have_models, "ledger_dict": have_dict,
+           "marker": marker, "ledger_meta": meta, "ledger_events": len(events), "snapshot_events": n_snap,
+           "evidence_events": n_evid, "ledger_digest": chain_digest(events) if events else None}
+    begun_results = bool(marker) or n_snap > 0 or n_evid > 0   # Volume evidence, or GitHub artifacts
+    begun_ledger = len(events) > 0                            # evidence kept in the ledger
+    need = max(n_snap, n_evid)
+    try:
+        validate_events(events)
+        corrupt = None
+    except ValueError as exc:
+        corrupt = str(exc)
+    if corrupt:
+        out.update(state="divergent", reason=f"ledger corrupt: {corrupt}")
+    elif begun_results and (not have_dict or meta is None or len(events) < need or
+                            (marker and meta.get("init_id") != marker.get("init_id"))):
+        why = ("ledger Dict missing" + (f" (GitHub artifacts hold {n_evid} events)" if n_evid else "")
                if not have_dict else "ledger has no init record" if meta is None else
-               f"ledger holds {n_events} events but the snapshot holds {n_snap}" if n_events < n_snap else
+               f"ledger holds {len(events)} events but the snapshot/evidence holds {need}" if len(events) < need else
                "ledger init id differs from the results-volume marker")
         out.update(state="ledger_lost", reason=why)
+    elif not extends(events, snap_cp) or not extends(events, ev_cp):
+        which = "snapshot" if not extends(events, snap_cp) else "GitHub artifact evidence"
+        out.update(state="divergent", reason=f"ledger history differs from the {which} (hash-chain digest mismatch)")
     elif begun_ledger and (not have_vol or not marker):
         out.update(state="results_lost", reason="results Volume missing" if not have_vol else "init marker missing")
     elif not (have_vol or have_dict) and not have_models:
@@ -229,20 +259,20 @@ def assess(api, campaign: str, prior_events: int = 0) -> dict:
 
 
 def initialize(api, campaign: str, actor: str = "", acknowledge_results_loss: bool = False,
-               prior_events: int = 0) -> dict:
+               evidence: dict | None = None) -> dict:
     """Idempotent: creates only what is missing and only in states where nothing historical can be lost.
-    ``prior_events``: size of the largest ledger found in trusted GitHub artifacts (evidence that survives the loss
-    of every Modal resource)."""
-    st = assess(api, campaign, prior_events)
-    if st["state"] == "ledger_lost":
-        raise ResourceError(f"expenditure ledger of campaign {campaign!r} is lost ({st['reason']}); refusing to "
-                            "re-create it. Restore it from the snapshot with Bench 4 action `restore-ledger` "
-                            "(confirm RESTORE) or investigate in the Modal dashboard.")
+    ``evidence``: checkpoint of the ledger found in trusted GitHub artifacts (survives loss of every Modal resource)."""
+    st = assess(api, campaign, evidence)
+    if st["state"] in ("ledger_lost", "divergent"):
+        raise ResourceError(f"expenditure ledger of campaign {campaign!r} is {st['state'].replace('_', ' ')} "
+                            f"({st['reason']}); refusing to re-create or extend it. Use the control workflow action "
+                            "`restore-ledger` (confirm RESTORE) for a lost ledger, or investigate a divergent one in "
+                            "the Modal dashboard.")
     if st["state"] == "results_lost" and not acknowledge_results_loss:
         raise ResourceError(f"results storage of campaign {campaign!r} is lost ({st['reason']}) while the ledger "
                             "holds expenditure history. Results and snapshots cannot be re-created. To continue "
-                            "with a new, empty results Volume run Bench 4 action `acknowledge-results-loss` "
-                            "(confirm ACKNOWLEDGE); the ledger is kept.")
+                            "with a new, empty results Volume run the control workflow action "
+                            "`acknowledge-results-loss` (confirm ACKNOWLEDGE); the ledger is kept.")
     if st["state"] == "ready":
         return {**st, "created": []}
     ledger = LEDGER_DICT.format(campaign=campaign)
@@ -260,56 +290,92 @@ def initialize(api, campaign: str, actor: str = "", acknowledge_results_loss: bo
             {**meta, "results_recreated": st["state"] == "results_lost"}).encode())
     elif marker.get("init_id") != meta["init_id"]:
         raise ResourceError("init marker and ledger disagree after initialization; investigate before continuing")
-    after = assess(api, campaign, prior_events)
+    after = assess(api, campaign, evidence)
     if after["state"] != "ready":
         raise ResourceError(f"initialization did not converge: {after['state']} ({after['reason']})")
     return {**after, "created": created, "previous_state": st["state"]}
+
+
+HINTS = {"fresh": "run the benchmark workflow (it initializes resources) or control action `initialize`",
+         "partial": "re-run initialization to complete it",
+         "cache_missing": "re-run initialization (re-creates the checkpoint cache)",
+         "ledger_lost": "restore the ledger (control action `restore-ledger`); never re-initialize",
+         "divergent": "inspect the ledger and its snapshot in the Modal dashboard; nothing is resolved automatically",
+         "results_lost": "see control action `acknowledge-results-loss`"}
 
 
 def require_ready(api, campaign: str) -> dict:
     """Preflight gate: read-only; actionable error unless initialized and consistent."""
     st = assess(api, campaign)
     if st["state"] != "ready":
-        hint = {"fresh": "run initialization (Bench 2 does this in its 'Initialize Modal resources' step, or Bench 4 "
-                         "action `initialize`)",
-                "partial": "re-run initialization to complete it",
-                "cache_missing": "re-run initialization (re-creates the checkpoint cache)",
-                "ledger_lost": "restore the ledger (Bench 4 `restore-ledger`); never re-initialize",
-                "results_lost": "see Bench 4 `acknowledge-results-loss`"}[st["state"]]
-        raise ResourceError(f"Modal resources not ready: {st['state']} ({st['reason']}); {hint}")
+        raise ResourceError(f"Modal resources not ready: {st['state']} ({st['reason']}); {HINTS[st['state']]}")
     return st
 
 
+def snapshot_checkpoint(api, campaign: str) -> dict | None:
+    """Checkpoint of the ledger snapshot on the results Volume (``None`` if no snapshot was ever written). Errors
+    other than 'no such file' propagate: a missing Volume is never mistaken for 'no history'."""
+    return _snapshot_cp(_json(api.read_file(VOL_RESULTS, snapshot_path(campaign))))
+
+
+def write_snapshot(api, campaign: str, events: list) -> None:
+    """Replace the snapshot only with a history that *extends* it (same digest prefix); never with a shorter or
+    divergent one."""
+    validate_events(events)
+    cp = snapshot_checkpoint(api, campaign)
+    if cp and not extends(events, cp):
+        raise ResourceError("refusing to overwrite the ledger snapshot with a history that does not extend it")
+    if cp and cp["n_events"] == len(events) and cp.get("digest"):
+        return
+    api.write_file(VOL_RESULTS, snapshot_path(campaign),
+                   json.dumps({**checkpoint(events), "events": events, "t": time.time()}).encode())
+
+
 def restore_ledger(api, campaign: str, actor: str, artifact_events=None) -> dict:
-    """Re-insert snapshot events into an empty/missing ledger Dict (explicit operator action). Source: the snapshot on
-    the results Volume, or, if that is gone too, the largest ledger from trusted GitHub artifacts."""
+    """Re-insert history into an empty/missing ledger Dict (explicit operator action). Source: the snapshot on the
+    results Volume and/or the longest consistent ledger from trusted GitHub artifacts; when both exist one must be a
+    prefix of the other (digest-checked), and the longer one is used."""
     artifact_events = artifact_events or []
-    st = assess(api, campaign, len(artifact_events))
+    try:
+        validate_events(artifact_events)
+    except ValueError as exc:
+        raise ResourceError(f"restore refused: the GitHub evidence is not a contiguous event log ({exc})") from exc
+    st = assess(api, campaign, checkpoint(artifact_events) if artifact_events else None)
     if st["state"] != "ledger_lost":
         raise ResourceError(f"restore refused: state is {st['state']}, not ledger_lost")
     snap = _json(api.read_file(VOL_RESULTS, snapshot_path(campaign))) if st["results_volume"] else None
-    if len(artifact_events) > int((snap or {}).get("n_events", 0)):
-        snap = {"n_events": len(artifact_events), "events": artifact_events}
-    if [e.get("seq") for e in (snap or {}).get("events", [])] != list(range(int((snap or {}).get("n_events", 0)))):
-        raise ResourceError("restore refused: the snapshot is not a contiguous event log")
+    snap_events = (snap or {}).get("events", [])
+    try:
+        validate_events(snap_events)
+    except ValueError as exc:
+        raise ResourceError(f"restore refused: the snapshot is not a contiguous event log ({exc})") from exc
+    if snap and snap.get("digest") and chain_digest(snap_events) != snap["digest"]:
+        raise ResourceError("restore refused: the snapshot's events do not match its recorded digest")
+    short, long_ = sorted((snap_events, artifact_events), key=len)
+    if chain_digest(long_, len(short)) != chain_digest(short):
+        raise ResourceError("restore refused: snapshot and GitHub evidence record divergent histories")
+    events = long_
     ledger = LEDGER_DICT.format(campaign=campaign)
+    present = api.dict_events(ledger) if st["ledger_dict"] else []
+    if present and chain_digest(events, len(present)) != chain_digest(present):
+        raise ResourceError("restore refused: the remaining ledger entries diverge from the backup")
     marker = st["marker"]
     if not marker:  # the results Volume (or its marker) is gone as well: start a new identity, recorded as restored
         if not st["results_volume"]:
             api.create("volume", VOL_RESULTS)
         marker = {"init_id": uuid.uuid4().hex, "campaign": campaign, "restored_from": "github-artifact"}
         api.write_file(VOL_RESULTS, marker_path(campaign), json.dumps(marker).encode())
-        api.write_file(VOL_RESULTS, snapshot_path(campaign), json.dumps(snap).encode())
     if st["ledger_dict"] and st["ledger_meta"] and st["ledger_meta"].get("init_id") != marker["init_id"]:
         raise ResourceError("restore refused: the ledger Dict belongs to another initialization; inspect manually")
     if not st["ledger_dict"]:
         api.create("dict", ledger)
     n = 0
-    for e in (snap or {}).get("events", []):
+    for e in events:
         n += api.dict_put_if_absent(ledger, f"ev:{e['seq']:09d}", e)
     api.dict_put_if_absent(ledger, "meta:init", {**{k: marker[k] for k in ("init_id", "campaign")},
                                                  "restored_by": actor, "t": time.time()})
+    write_snapshot(api, campaign, events)
     if not api.exists("volume", VOL_MODELS):
         api.create("volume", VOL_MODELS)  # cache only
-    after = assess(api, campaign, len(artifact_events))
+    after = assess(api, campaign, checkpoint(artifact_events) if artifact_events else None)
     return {**after, "restored_events": n}

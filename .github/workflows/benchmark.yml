@@ -1,0 +1,235 @@
+# The one user-facing benchmark workflow. Actions -> "gg — Run Benchmark" -> choose parameters -> Run.
+#
+#   dry-run  plan + cost estimate only (job `plan`; no credentials, no approval, works on any branch)
+#   run      plan, then the protected job `benchmark`: initialize storage, reconcile, reserve, deploy, smoke-check,
+#            calibration -> placement -> search, monitor, retrieve, report. Needs a positive budget and the
+#            `modal-research` environment approval (required reviewers), from `main` only.
+#   resume   continue a run whose work outlived the GitHub job (run key from that run's summary). Budget 0 only
+#            collects results; a positive budget lets the run admit remaining work up to that total.
+#
+# Inputs reach scripts only through environment variables and are validated by benchmarks/cloud/gha.py. Artifacts
+# are uploaded only if the credential scan succeeds. Emergency stop: workflow "gg — Benchmark control".
+name: "gg — Run Benchmark"
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "dry-run (free estimate) | run (paid, needs budget) | resume (continue a run)"
+        type: choice
+        options: [dry-run, run, resume]
+        default: dry-run
+      stage:
+        description: "full = calibration -> placement -> search, automatically"
+        type: choice
+        options: [full, calibration, placement, search]
+        default: full
+      system:
+        type: choice
+        options: [all, formate-cu111, oh-cu111]
+        default: all
+      model:
+        type: choice
+        options: [mace-mp-0-small, mace-omat-0-small, mace-mh-1]
+        default: mace-mp-0-small
+      head:
+        description: Model head (mace-mh-1 only)
+        type: choice
+        options: [none, oc20_usemppbe, omat_pbe, mp_pbe_refit_add, matpes_r2scan, omol, spice_wB97M]
+        default: none
+      gpu:
+        type: choice
+        options: [L4, T4, A10G]
+        default: L4
+      precision:
+        type: choice
+        options: [float32, float64]
+        default: float32
+      budget_usd:
+        description: "Maximum authorized spend for this run in USD, all stages included (<= 5.00)"
+        type: string
+        default: "3.00"
+      n_seeds:
+        description: Maximum paired seeds (whole paired blocks are dropped to fit the budget)
+        type: string
+        default: "5"
+      search_budget:
+        description: Force evaluations per search trajectory (empty = campaign default)
+        type: string
+        default: ""
+      retry_failed:
+        description: Allow resubmitting batches that failed earlier (paid)
+        type: boolean
+        default: false
+      run_key:
+        description: "resume only: run key from the earlier run's summary, e.g. gh123456789"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      paid: ${{ steps.in.outputs.paid }}
+      operation: ${{ steps.in.outputs.operation }}
+      stage: ${{ steps.in.outputs.stage }}
+      system: ${{ steps.in.outputs.system }}
+      model: ${{ steps.in.outputs.model }}
+      head: ${{ steps.in.outputs.head }}
+      gpu: ${{ steps.in.outputs.gpu }}
+      precision: ${{ steps.in.outputs.precision }}
+      budget_usd: ${{ steps.in.outputs.budget_usd }}
+      n_seeds: ${{ steps.in.outputs.n_seeds }}
+      search_budget: ${{ steps.in.outputs.search_budget }}
+      retry_failed: ${{ steps.in.outputs.retry_failed }}
+      run_key: ${{ steps.key.outputs.run_key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install (pinned, offline planning dependencies only)
+        run: pip install -c benchmarks/requirements/offline.txt .
+      - name: Validate inputs
+        id: in
+        env:
+          INPUT_OPERATION: ${{ inputs.operation }}
+          INPUT_STAGE: ${{ inputs.stage }}
+          INPUT_SYSTEM: ${{ inputs.system }}
+          INPUT_MODEL: ${{ inputs.model }}
+          INPUT_HEAD: ${{ inputs.head }}
+          INPUT_GPU: ${{ inputs.gpu }}
+          INPUT_PRECISION: ${{ inputs.precision }}
+          INPUT_BUDGET_USD: ${{ inputs.budget_usd }}
+          INPUT_N_SEEDS: ${{ inputs.n_seeds }}
+          INPUT_SEARCH_BUDGET: ${{ inputs.search_budget }}
+          INPUT_RETRY_FAILED: ${{ inputs.retry_failed }}
+          INPUT_RUN_KEY: ${{ inputs.run_key }}
+        run: python -m benchmarks.cloud.gha inputs benchmark
+      - name: Paid operations run only from main
+        if: steps.in.outputs.paid == 'true' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::run and resume execute only from the main branch (protected environment); use dry-run here"
+          exit 1
+      - name: Run key
+        id: key
+        env:
+          OPERATION: ${{ steps.in.outputs.operation }}
+          RUN_KEY: ${{ steps.in.outputs.run_key }}
+        run: |
+          if [ "$OPERATION" = "run" ]; then RUN_KEY="gh${GITHUB_RUN_ID}"; fi
+          echo "run_key=${RUN_KEY}" >> "$GITHUB_OUTPUT"
+      - name: Plan and estimate (offline; nothing is submitted)
+        env:
+          STAGE: ${{ steps.in.outputs.stage }}
+          SYSTEM: ${{ steps.in.outputs.system }}
+          MODEL: ${{ steps.in.outputs.model }}
+          HEAD: ${{ steps.in.outputs.head }}
+          GPU: ${{ steps.in.outputs.gpu }}
+          PRECISION: ${{ steps.in.outputs.precision }}
+          BUDGET: ${{ steps.in.outputs.budget_usd }}
+          N_SEEDS: ${{ steps.in.outputs.n_seeds }}
+          SEARCH_BUDGET: ${{ steps.in.outputs.search_budget }}
+          PAID: ${{ steps.in.outputs.paid }}
+        run: |
+          args=(dry-run --stage "$STAGE" --system "$SYSTEM" --model "$MODEL" --head "$HEAD" --gpu "$GPU"
+                --precision "$PRECISION" --budget-usd "$BUDGET" --n-seeds "$N_SEEDS" --out "$RUNNER_TEMP/plan")
+          if [ -n "$SEARCH_BUDGET" ]; then args+=(--search-budget "$SEARCH_BUDGET"); fi
+          if [ "$PAID" = "true" ]; then args+=(--preview); fi
+          python -m benchmarks.cloud "${args[@]}"
+      - name: Check artifacts for credentials and checkpoints
+        id: scan
+        run: python -m benchmarks.cloud.gha scan "$RUNNER_TEMP/plan"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: steps.scan.outcome == 'success'
+        with:
+          name: bench-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan/
+          retention-days: 30
+          if-no-files-found: error
+
+  benchmark:
+    needs: plan
+    if: needs.plan.outputs.paid == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: modal-research          # required reviewers approve every paid / Modal-touching run
+    timeout-minutes: 355                 # GitHub's 6 h job limit; the lifecycle stops waiting after 300 min
+    concurrency:
+      group: gg-benchmark-pilot          # one benchmark at a time; the control workflow is NOT in this group
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read                      # list this repository's artifacts: backup ledger evidence
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0                 # the worker image includes the legacy gg 0.8.0 export (git archive)
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install pinned orchestrator dependencies (no credentials in this step)
+        run: pip install -r benchmarks/requirements/orchestrator.txt && pip install --no-deps .
+      - name: Benchmark lifecycle
+        id: lifecycle
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+          OPERATION: ${{ needs.plan.outputs.operation }}
+          STAGE: ${{ needs.plan.outputs.stage }}
+          SYSTEM: ${{ needs.plan.outputs.system }}
+          MODEL: ${{ needs.plan.outputs.model }}
+          HEAD: ${{ needs.plan.outputs.head }}
+          GPU: ${{ needs.plan.outputs.gpu }}
+          PRECISION: ${{ needs.plan.outputs.precision }}
+          BUDGET: ${{ needs.plan.outputs.budget_usd }}
+          N_SEEDS: ${{ needs.plan.outputs.n_seeds }}
+          SEARCH_BUDGET: ${{ needs.plan.outputs.search_budget }}
+          RETRY_FAILED: ${{ needs.plan.outputs.retry_failed }}
+          RUN_KEY: ${{ needs.plan.outputs.run_key }}
+        run: |
+          args=("$OPERATION" --run-key "$RUN_KEY" --stage "$STAGE" --system "$SYSTEM" --model "$MODEL" --head "$HEAD"
+                --gpu "$GPU" --precision "$PRECISION" --budget-usd "$BUDGET" --n-seeds "$N_SEEDS"
+                --wait-minutes 300 --out "$RUNNER_TEMP/out")
+          if [ -n "$SEARCH_BUDGET" ]; then args+=(--search-budget "$SEARCH_BUDGET"); fi
+          if [ "$RETRY_FAILED" = "true" ]; then args+=(--retry-failed); fi
+          python -m benchmarks.cloud "${args[@]}"
+      - name: Workflow cancelled - cancel this run's Modal calls
+        if: cancelled()
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          RUN_KEY: ${{ needs.plan.outputs.run_key }}
+        run: python -m benchmarks.cloud cancel --target "$RUN_KEY" --out "$RUNNER_TEMP/out"
+      - name: Check artifacts for credentials and checkpoints
+        id: scan
+        if: always()
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+        run: mkdir -p "$RUNNER_TEMP/out/ledger" && python -m benchmarks.cloud.gha scan "$RUNNER_TEMP/out"
+      - name: Upload ledger copy (backup evidence)
+        if: always() && steps.scan.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: bench-ledger-pilot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out/ledger/
+          retention-days: 90
+          if-no-files-found: ignore
+      - name: Upload results and reports
+        if: always() && steps.scan.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: bench-report-${{ needs.plan.outputs.run_key }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/out/
+            !${{ runner.temp }}/out/ledger/
+          retention-days: 90
+          if-no-files-found: warn

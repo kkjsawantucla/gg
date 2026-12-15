@@ -1,11 +1,11 @@
 """Modal application of the gg MLIP benchmarks (deployed into the dedicated ``gg-research`` Modal environment).
 
-Deployed only by the protected execution workflow, from the exact commit of the authorized manifest::
+Deployed only by the benchmark lifecycle in the protected workflow, at the commit being run::
 
     GG_COMMIT=<sha> modal deploy --env gg-research benchmarks/cloud/modal_app.py
 
 Deploying creates *no* running containers (``min_containers=0``, no schedule): an idle deployment costs nothing.
-Work is started only by :mod:`benchmarks.cloud.orchestrate` after durable ledger admission.
+Work is started only by the benchmark lifecycle (:mod:`benchmarks.cloud.lifecycle`) after durable ledger admission.
 
 Resources (this app's own; nothing else in the workspace is read or modified):
 
@@ -48,7 +48,7 @@ if modal.is_local():
     image = image.add_local_dir(legacy_export(), "/root/gg-legacy")  # fails loudly without git history
 
 app = modal.App(APP_NAME, image=image)
-# Never create_if_missing: resources are provisioned only by `orchestrate init` (benchmarks/cloud/resources.py);
+# Never create_if_missing: resources are provisioned only by resources.initialize() (run by the lifecycle);
 # deploying against an uninitialized or damaged environment must fail instead of silently creating empty storage.
 models = modal.Volume.from_name(VOL_MODELS)
 results = modal.Volume.from_name(VOL_RESULTS)

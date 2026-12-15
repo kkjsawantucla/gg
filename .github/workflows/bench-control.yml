@@ -1,0 +1,105 @@
+# Emergency control of the cloud benchmarks: inspect, cancel, reconcile, recover results, record billing, and
+# explicit storage-loss recovery. Never starts paid computation and never submits replacement work.
+#
+# Independent of everything else on purpose: it is NOT in the benchmark's concurrency group (it never waits behind
+# a running benchmark), needs no planning or earlier workflow run, and status/cancel/reconcile/recover never download
+# GitHub artifacts. `cancel` without a target also stops the Modal app, which works even if the ledger is unreadable.
+name: "gg — Benchmark control (emergency)"
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "status | cancel | reconcile | recover | record-billing | initialize | release-ambiguous | restore-ledger | acknowledge-results-loss"
+        type: choice
+        options: [status, cancel, reconcile, recover, record-billing, initialize, release-ambiguous, restore-ledger,
+                  acknowledge-results-loss]
+        default: status
+      target:
+        description: "cancel: run key (gh...) or attempt id, empty = everything; recover: run key"
+        type: string
+        default: ""
+      confirm:
+        description: "Type CANCEL, RELEASE, RESTORE or ACKNOWLEDGE for the corresponding action"
+        type: string
+        default: ""
+      usd:
+        description: record-billing only - amount from the Modal usage page (USD)
+        type: string
+        default: ""
+      period:
+        description: record-billing only - e.g. 2026-12 or 2026-12-01/2026-12-31
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read     # initialize / restore-ledger read backup ledger copies from this repository's artifacts
+
+concurrency:
+  group: gg-benchmark-control
+  cancel-in-progress: false
+
+jobs:
+  control:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: modal-research
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install pinned orchestrator dependencies
+        run: pip install -r benchmarks/requirements/orchestrator.txt && pip install --no-deps .
+      - name: Validate inputs
+        id: in
+        env:
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+          INPUT_USD: ${{ inputs.usd }}
+          INPUT_PERIOD: ${{ inputs.period }}
+        run: python -m benchmarks.cloud.gha inputs control
+      - name: Run
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ steps.in.outputs.action }}
+          TARGET: ${{ steps.in.outputs.target }}
+          USD: ${{ steps.in.outputs.usd }}
+          PERIOD: ${{ steps.in.outputs.period }}
+        run: |
+          args=("$ACTION" --campaign pilot --out "$RUNNER_TEMP/out")
+          if [ -n "$TARGET" ]; then args+=(--target "$TARGET"); fi
+          if [ "$ACTION" = "record-billing" ]; then args+=(--usd "$USD" --period "$PERIOD"); fi
+          python -m benchmarks.cloud "${args[@]}"
+      - name: Check artifacts for credentials
+        id: scan
+        if: always()
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+        run: mkdir -p "$RUNNER_TEMP/out/ledger" && python -m benchmarks.cloud.gha scan "$RUNNER_TEMP/out"
+      - name: Upload ledger copy (backup evidence)
+        if: always() && steps.scan.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: bench-ledger-pilot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out/ledger/
+          retention-days: 90
+          if-no-files-found: ignore
+      - name: Upload control report
+        if: always() && steps.scan.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: bench-control-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/out/
+            !${{ runner.temp }}/out/ledger/
+          retention-days: 90
+          if-no-files-found: ignore
