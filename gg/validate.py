@@ -147,7 +147,7 @@ def check_selection(spec, path: str, report: Report, named=(), labels=None):
 
 
 # ============================================================================ transformations
-_TOP = {"graph", "selections", "modifiers"}
+_TOP = {"graph", "selections", "modifiers", "grammar"}
 _GRAPH = {"max_bond_ratio", "max_bond"}
 _PATTERN = {"atoms", "bonds", "not_bonded", "distances", "unique"}
 _LABEL_ARGS = {"atom", "to", "atoms"}  # action arguments that name labels (when strings)
@@ -303,9 +303,13 @@ def _check_modifier(name, spec, path, report, named, earlier, mu):
     if not isinstance(spec, dict):
         report.error(path, "a modifier must be a mapping with 'rule', 'preset' or 'type'")
         return
-    kinds = [k for k in ("rule", "rules", "preset", "type") if k in spec]
+    kinds = [k for k in ("rule", "rules", "preset", "type", "grammar") if k in spec]
     if not kinds:
-        report.error(path, "needs one of 'rule'/'rules', 'preset' or 'type'")
+        report.error(path, "needs one of 'rule'/'rules', 'preset', 'type' or 'grammar'")
+        return
+    if "grammar" in spec:  # checked when the grammar is built (dry construction)
+        _unknown(report, path, set(spec) - {"grammar", "params"} - _COMMON, {"grammar", "params"} | _COMMON,
+                 "grammar modifier key")
         return
     if "preset" in kinds and len(kinds) > 1 or "type" in kinds and len(kinds) > 1:
         report.error(path, f"'{kinds[0]}' and '{kinds[1]}' cannot be combined")
@@ -409,7 +413,8 @@ def validate_transform_config(
         earlier.append(name)
     if build and report.ok:  # dry construction: errors raised by the classes themselves
         try:
-            build_modifiers(cfg, named=named)
+            build_modifiers(cfg, named=named, base_dir=os.path.dirname(os.path.abspath(config))
+                            if isinstance(config, str) else None)
         except Exception as exc:  # pylint: disable=broad-except
             report.error(_p(path, "modifiers"), f"{type(exc).__name__}: {exc}")
     return report
@@ -475,6 +480,14 @@ def validate_run_config(config: Union[str, dict], base_dir: Optional[str] = None
     pol = config.get("modifier_policy")
     if pol is not None and pol not in POLICIES:
         _unknown(report, "modifier_policy", [pol], POLICIES, "policy")
+    net = config.get("network")
+    if net is not None and not isinstance(net, str):
+        if isinstance(net, dict):
+            _unknown(report, "network", net, {"database", "run", "walker", "equivalence"}, "network key")
+            if "database" not in net:
+                report.error("network", "needs 'database'")
+        else:
+            report.error("network", "must be a database path or a mapping")
     for key, known in _SUBKEYS.items():
         if isinstance(config.get(key), dict):
             _unknown(report, key, config[key], known, f"{key} key")

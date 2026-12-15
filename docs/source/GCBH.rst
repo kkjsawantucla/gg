@@ -131,31 +131,36 @@ search. Every calculation folder ``opt_folder/opt_N`` gets a ``gg_status.json`` 
 fmax, traceback); a converged one also gets ``CONTCAR`` and ``final.traj``, a failed one only
 ``CONTCAR_failed``. :mod:`gg.phase_diag` skips folders that are not ``converged``.
 
-Minima archive
-^^^^^^^^^^^^^^
+Network and search memory
+^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Every successfully relaxed minimum (accepted or not) and the proposal it came from is appended to
-``minima.jsonl`` (one small JSON record: step, total grand potential ``omega``, ``energy``, formula,
-graph fingerprints, modifier, accepted flag, calculator, seed, folder) and ``minima.traj`` (the
-structures). Failed or unconverged relaxations are never in it. The visited-structure filter
-(``check_graphs``) looks proposals up in this archive by fingerprint and only rebuilds the few graphs that
-share it, so the checkpoint no longer grows with the number of minima. A new (non-restart) run moves an
-existing archive to ``minima.jsonl.prev1`` instead of mixing with it. Phase diagrams can read it directly:
-``plot_phase_diagram_from_run(..., archive="minima")`` or :func:`gg.phase_diag.get_entries_from_archive`.
+Every structure and event of a run is stored in a configuration-space network (``network.sqlite`` in
+the run directory, or the database named by ``network:``; see :doc:`network`). Each successfully relaxed
+minimum (accepted or not) is a transformation event parent → proposal → minimum carrying the search
+record (step, total grand potential ``omega``, ``energy``, modifier, accepted flag, calculator, seed,
+folder, ``new_minimum`` / ``novelty``). Failed relaxations and failed proposals are recorded as
+diagnostics but are not search records. The walker's :class:`~gg.memory.SearchMemory` (its run and
+walker id in the network) answers the visited-structure filter (``check_graphs``: fingerprint index,
+graphs rebuilt only for the few structures that share a fingerprint), so the checkpoint does not grow
+with the number of minima. A new (non-restart) run whose run id already exists in the network gets a
+fresh id (``gcbh-<seed>-2`` ...), never mixing with old records. Phase diagrams read it directly:
+``plot_phase_diagram_from_run(..., network="network.sqlite")`` or
+:func:`gg.phase_diag.get_entries_from_network`.
 
 Restarting
 ^^^^^^^^^^
 
-``current_status.pkl`` is written atomically once per completed step and contains counters,
-archive counts, modifier weights, temperature, random-generator states and the current structure (the archive files are cut back to those counts). With a
+``current_status.pkl`` is written atomically once per completed step and contains counters, the
+network run id and the number of search-memory records, modifier weights, temperature,
+random-generator states and the current structure (records written after the checkpoint are ignored on
+restart and rewritten idempotently through their event keys). With a
 ``seed``, ``Gcbh(..., restart=True)`` reproduces an uninterrupted run exactly, also after a crash during a
 relaxation or between the trajectory write and the checkpoint (trajectory files are cut back to the
 checkpoint and the interrupted step is repeated). A calculation folder of an interrupted attempt is moved to
 ``opt_N.prevK``; ``GcbhFlexOpt`` reuses a converged calculation with identical input instead of repeating it.
 
-Only checkpoints written by gg 0.3 or later can be restored. Checkpoints of older versions (a flat
-dictionary, or a pickled list of visited graphs instead of the ``minima`` archive) raise an error on
-``restart=True``; finish such runs with gg 0.5 or start a new run.
+Only checkpoints of the current checkpoint version can be restored; others raise an error on
+``restart=True``.
 
 Defining ``chemical_potential``:
 

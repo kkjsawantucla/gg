@@ -3,7 +3,7 @@ Population-based exploration (experimental)
 
 :mod:`gg.population` and :mod:`gg.crossover` add population management on top of :class:`gg.gcbh.Gcbh`. This is a **heuristic
 optimization** layer: walkers use adapted Metropolis temperatures, novelty filters, restarts and crossover, so it is not a
-grand-canonical sampler. The defaults of ``Gcbh`` are unchanged, and a :class:`~gg.population.PopulationWalker` without a shared archive is
+grand-canonical sampler. The defaults of ``Gcbh`` are unchanged, and a :class:`~gg.population.PopulationWalker` without shared visited structures is
 bit-identical to ``Gcbh`` (tested).
 
 .. code-block:: python
@@ -23,8 +23,8 @@ bit-identical to ``Gcbh`` (tested).
     pool.run(budget_evals=3000)           # all walkers' force evaluations, initial relaxations included; resumable
 
 Design: synchronous epochs. Every walker is rebuilt from its checkpoint, spends ``epoch_evals`` force evaluations, and is closed; the pool then merges
-the new minima into ``shared.*`` (a :class:`~gg.archive.MinimaArchive`), the elite set and ``pool_events.jsonl``. Walkers read only the
-snapshot of the last barrier, so running them in-process or in worker processes (``processes > 1``) gives identical results. ``pool_state.json``
+the new minima (read from the shared ``network.sqlite`` every walker writes to) into the elite set and ``pool_events.jsonl``, and moves the
+shared snapshot (an event id) to the end of the network. Walkers read only the snapshot of the last barrier, so running them in-process or in worker processes (``processes > 1``) gives identical results. ``pool_state.json``
 allows a resume at epoch boundaries.
 
 Elite set

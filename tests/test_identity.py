@@ -88,7 +88,7 @@ def test_ambiguous_correspondence_is_reported(slab):
         transfer(out, slab)
     with pytest.warns(RuntimeWarning):
         transfer(out, slab, strict=False)
-    assert out.info["gg_identity"] == "unmapped"
+    assert out.info["gg_identity"] == "unknown"
 
 
 def test_insertion_and_deletion_keep_ids(slab):
@@ -100,11 +100,70 @@ def test_insertion_and_deletion_keep_ids(slab):
     assert ids[:12].tolist() == slab.arrays["gg_id"][:12].tolist()
 
 
-def test_archive_preserves_ids(slab, tmp_path):
-    from gg.archive import MinimaArchive
+def test_network_preserves_ids(slab, tmp_path):
+    from gg.network import Network
 
-    arch = MinimaArchive(str(tmp_path / "m"), lambda x: None, {"check_graphs": False})
-    arch.add(slab, step=0)
-    back = arch.read_structure(0)
-    arch.close()
-    _same_metadata(slab, back)
+    net = Network(str(tmp_path / "n.sqlite"))
+    sid, _, _ = net.add_structure(slab)
+    _same_metadata(slab, net.structure(sid))
+
+
+# ----------------------------------------------------------------------------- 0.8: levels, namespaces
+from gg.identity import LEVEL_KEY, correspondence, validate_mapping, weakest  # noqa: E402
+from gg.identity import IdentityError as _IE  # noqa: E402
+
+
+def test_order_is_recorded_as_assumed_unless_guaranteed():
+    from ase.build import fcc111 as _f
+    ref = _f("Cu", (2, 2, 2), vacuum=5)
+    out = ref.copy()
+    out.arrays.pop("gg_id", None)
+    transfer(out, ref)
+    assert out.info[LEVEL_KEY] == "assumed_order"
+    out2 = ref.copy()
+    out2.arrays.pop("gg_id", None)
+    transfer(out2, ref, order="guaranteed")
+    assert out2.info[LEVEL_KEY] == "calculator_order"
+    out3 = ref.copy()
+    out3.arrays.pop("gg_id", None)
+    with pytest.raises(_IE):
+        transfer(out3, ref, order="never")
+
+
+def test_mapping_validation():
+    nums = [29, 29, 8]
+    assert validate_mapping([2, 0, 1], nums, [8, 29, 29]).tolist() == [2, 0, 1]
+    with pytest.raises(_IE):
+        validate_mapping([0, 0, 2], nums, [29, 29, 8])  # not one-to-one
+    with pytest.raises(_IE):
+        validate_mapping([2, 1, 0], nums, [29, 29, 8])  # element mismatch
+    assert validate_mapping([-1, 0], nums, [1, 29], partial=True).tolist() == [-1, 0]
+    assert weakest("verified", "assumed_order", "persistent_id") == "assumed_order"
+
+
+def test_namespaces_prevent_cross_structure_identity():
+    from ase.build import fcc111 as _f
+    from gg.selection import ensure_ids
+    a, b = _f("Cu", (2, 2, 2), vacuum=5), _f("Cu", (2, 2, 2), vacuum=5)
+    ensure_ids(a)
+    ensure_ids(b)  # same ids 1..n, but independent structures
+    assert correspondence(b, a) == (None, "unknown")
+    child = a.copy()
+    del child[0]
+    m, level = correspondence(child, a)
+    assert level == "persistent_id" and m.tolist() == list(range(1, len(a)))
+
+
+def test_independent_insertions_do_not_collide():
+    from ase import Atoms as _A
+    from ase.build import fcc111 as _f
+    from gg.selection import ensure_ids
+    parent = _f("Cu", (2, 2, 2), vacuum=5)
+    ensure_ids(parent)
+    kids = []
+    for x in (0.0, 1.3):
+        k = parent.copy()
+        k.extend(_A("O", positions=[[x, 0, 12]]))
+        ensure_ids(k)
+        kids.append(int(k.arrays["gg_id"][-1]))
+    assert kids[0] != kids[1] and min(kids) > len(parent)

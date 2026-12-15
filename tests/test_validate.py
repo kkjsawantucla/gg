@@ -51,11 +51,11 @@ def test_transform_errors_have_paths(cfg, path, fragment):
 
 def test_run_config_errors(tmp_path):
     cfg = {"temp": -1, "fmaxx": 0.1, "modifier_policy": "ucbb", "chemical_potential": {"O": "x"},
-           "modifiers": "missing.yaml", "stagnation": {"step": 3}, "n_archive": 3}
+           "modifiers": "missing.yaml", "stagnation": {"step": 3}, "n_memory": 3}
     report = validate_run_config(cfg, base_dir=str(tmp_path))
     paths = {i.path for i in report.errors}
     assert {"temp", "modifier_policy.ucbb", "chemical_potential.O", "modifiers", "stagnation.step",
-            "n_archive"} <= paths
+            "n_memory"} <= paths
     assert [i.path for i in report.warnings] == ["fmaxx"]  # unknown options: ignored by Gcbh, warned
     with pytest.raises(ConfigError, match="temp"):
         report.raise_for_errors()

@@ -59,18 +59,15 @@ class Sites:
         self.g = g
 
     def get_graph(
-        self, atoms: Atoms, self_interaction: bool = False, bothways: bool = True
+        self, atoms: Atoms
     ) -> nx.Graph:
         """
         Args:
             atoms (_type_): _description_
-            self_interaction (bool, optional): _description_. Defaults to False.
-            both ways (bool, optional): _description_. Defaults to True.
 
         Returns:
             _type_: _description_
         """
-        del self_interaction, bothways  # historical arguments; see gg.graph
         g = atoms_to_graph(atoms, max_bond_ratio=self.max_bond_ratio, max_bond=self.max_bond)
         self.graph = g
         return self.graph
@@ -242,8 +239,6 @@ def get_surface_sites_by_coordination(
     max_coord: dict,
     max_bond_ratio: float = 1.2,
     max_bond: float = 0,
-    self_interaction: bool = False,
-    bothways: bool = True,
 ) -> list:
     """
     Identifies surface sites based on coordination numbers using a graph-based approach.
@@ -256,9 +251,6 @@ def get_surface_sites_by_coordination(
         contact_error (float, optional): Tolerance for atoms being too close. Defaults to 0.2.
         com (float, optional): Fraction of the z-range above the center of mass to consider.
                               Defaults to 0.1.
-        self_interaction (bool, optional): Whether to include self-interactions in the graph.
-                                           Defaults to False.
-        bothways (bool, optional): Whether to consider bonds in both directions. Defaults to True.
 
     Returns:
         list: List of atom indices identified as surface sites.
@@ -269,7 +261,6 @@ def get_surface_sites_by_coordination(
             raise RuntimeError(f"Incomplete max_coord: Missing {sym}")
 
     # Create the graph
-    del self_interaction, bothways  # historical arguments; see gg.graph
     graph = atoms_to_graph(atoms, max_bond_ratio=max_bond_ratio, max_bond=max_bond)
 
     # Calculate coordination numbers and filter surface sites

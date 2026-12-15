@@ -121,6 +121,7 @@ This should generate the following files and folders:
 - **gcbh.log** : Log of the run.
 - **gcbh.traj** : Trajectory file of all structures.
 - **current_status.pkl** : current status of the run, useful in restarting.
+- **network.sqlite** : configuration-space network with every structure and event of the run.
 - **opt_folder** : Folder containing individual geometry optimization steps.
 
  - opt_00

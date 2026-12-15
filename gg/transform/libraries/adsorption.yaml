@@ -1,0 +1,24 @@
+# Adsorption and desorption (grand canonical). Bundled GG rule library: bundled:adsorption
+library: {name: adsorption, version: "1.0", doc: "Adsorption and desorption of atoms from reservoirs"}
+rules:
+  adsorption:
+    version: "1.0"
+    doc: Insert an atom of `element` on an adsorption site of the `surface` selection.
+    parameters:
+      element: {doc: adsorbate element}
+      surface: {default: {surface: all}, doc: selection whose exposed atoms define the sites}
+    inverse: desorption
+    provenance: {source: "GG 0.8 bundled library"}
+    rule:
+      actions: [{add: {element: "${element}", label: X, to: {type: adsorption, surface: "${surface}"}}}]
+      composition: {}
+  desorption:
+    version: "1.0"
+    doc: Remove one atom of `element` that is not bonded to an atom of the same element.
+    parameters:
+      element: {doc: element to remove}
+    inverse: adsorption
+    provenance: {source: "GG 0.8 bundled library"}
+    rule:
+      pattern: {atoms: {X: {element: "${element}"}}}
+      actions: [{remove: [X]}]

@@ -23,3 +23,15 @@ def test_example_gcbh_run_with_emt(tmp_path):
     out = subprocess.run([sys.executable, script, "-n", "1", "--no-write", "--steps", "2"], cwd=tmp_path,
                          capture_output=True, text=True, timeout=300, check=True).stdout
     assert "GCBH: 3 steps" in out
+
+
+NETWORK = os.path.join(os.path.dirname(__file__), "..", "examples", "networks")
+NETWORK_EXAMPLES = sorted(glob.glob(os.path.join(NETWORK, "0*.py")))
+
+
+@pytest.mark.parametrize("script", NETWORK_EXAMPLES, ids=[os.path.basename(e) for e in NETWORK_EXAMPLES])
+def test_network_example_runs(script, tmp_path):
+    evals = {"00": "6", "01": "150", "02": "100000", "03": "30", "04": "15"}[os.path.basename(script)[:2]]
+    out = subprocess.run([sys.executable, script, "--evals", evals], cwd=tmp_path, capture_output=True, text=True,
+                         timeout=300, check=True).stdout
+    assert "integrity: OK" in out or "OK: exact enumeration" in out

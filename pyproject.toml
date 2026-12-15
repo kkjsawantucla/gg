@@ -56,6 +56,7 @@ include = ["gg", "gg.*"]
 
 [tool.setuptools.package-data]
 "gg.ai_tools" = ["*.md"]
+"gg.transform" = ["libraries/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

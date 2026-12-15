@@ -35,6 +35,8 @@ Specification summary (a dict with several keys means *all* of them, i.e. AND)::
     {and: [..]} {or: [..]} {not: <spec>}
 """
 
+import hashlib
+import uuid
 from typing import Iterable, Optional, Union
 import numpy as np
 import networkx as nx
@@ -48,6 +50,8 @@ from gg.sites import Sites, get_com_sites
 from gg.graph import connectivity_graph, coordination  # noqa: F401  (re-exported)
 
 ID_ARRAY = "gg_id"
+#: ``atoms.info`` key of the identity namespace (see :func:`ensure_ids`).
+NAMESPACE_KEY = "gg_namespace"
 _AXES = {"x": 0, "y": 1, "z": 2, "a": 0, "b": 1, "c": 2}
 
 
@@ -56,17 +60,29 @@ def ensure_ids(atoms: Atoms) -> np.ndarray:
     """Give every atom a persistent integer identifier (``atoms.arrays['gg_id']``) if missing.
 
     ASE carries per-atom arrays through copies, slicing, deletion and sorting, so the identifier
-    follows the atom. Atoms appended without an identifier (value 0 or duplicates) get fresh ones.
+    follows the atom. A structure that receives identifiers for the first time also receives an
+    identity namespace (``atoms.info['gg_namespace']``, see :mod:`gg.identity`); identifiers are
+    only comparable inside one namespace. Atoms appended later without an identifier (value 0 or
+    duplicates) get identifiers (2^24 .. 2^31, so they fit int32 file columns) hashed from the namespace, element and position, so atoms
+    inserted independently into sibling structures (different proposals, walkers or runs) do not
+    collide, while identical inputs give identical identifiers (reproducibility).
     """
     if ID_ARRAY not in atoms.arrays:
-        atoms.new_array(ID_ARRAY, np.arange(1, len(atoms) + 1, dtype=int))
+        atoms.new_array(ID_ARRAY, np.arange(1, len(atoms) + 1, dtype=np.int64))
+        atoms.info.setdefault(NAMESPACE_KEY, uuid.uuid4().hex[:16])
         return atoms.arrays[ID_ARRAY]
+    if atoms.arrays[ID_ARRAY].dtype != np.int64:  # file formats may narrow the integer type
+        atoms.arrays[ID_ARRAY] = atoms.arrays[ID_ARRAY].astype(np.int64)
     ids = atoms.arrays[ID_ARRAY]
-    seen, nxt = set(), int(ids.max(initial=0)) + 1
+    atoms.info.setdefault(NAMESPACE_KEY, uuid.uuid4().hex[:16])
+    seen = set()
     for i, v in enumerate(ids):
         if v <= 0 or v in seen:
-            ids[i] = nxt
-            nxt += 1
+            key = f"{atoms.info[NAMESPACE_KEY]}|{int(atoms.numbers[i])}|{np.round(atoms.positions[i], 3).tolist()}|{i}"
+            new = int(hashlib.sha256(key.encode()).hexdigest()[:13], 16) % ((1 << 31) - (1 << 24)) + (1 << 24)
+            while new in seen:
+                new += 1
+            ids[i] = new
         seen.add(int(ids[i]))
     return ids
 

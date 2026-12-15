@@ -1,5 +1,44 @@
+Migration notes (0.8)
+=====================
+
+0.8 does not preserve historical behaviour where it conflicted with a coherent architecture.
+
+Breaking changes
+----------------
+
+* **Connectivity.** ``bond_cap`` / ``LEGACY_BOND_CAP`` are removed: the uniqueness graph of ``Gcbh``,
+  ``atoms_to_graph`` and ``structure_graph`` use exactly the selection/transformation criterion
+  (:class:`gg.graph.ConnectivityPolicy`). With large ``max_bond``/``max_bond_ratio`` values the
+  uniqueness graph of a run can now have more edges than in 0.7. ``atoms_to_graph`` no longer accepts
+  the ignored ``nl`` argument; ``structure_graph`` defaults to ``max_bond_ratio=1.2``.
+  :data:`gg.graph.GRAPH_VERSION` is 3, so archive fingerprints written by 0.7 are recomputed.
+* **Identity.** ``transfer`` records the correspondence level in ``atoms.info["gg_identity"]``
+  (``verified``, ``persistent_id``, ``calculator_order``, ``assumed_order`` or ``unknown``;
+  ``"unmapped"`` is now ``"unknown"``). New ``order=`` argument (``guaranteed`` / ``assumed`` /
+  ``never``). Structures receive an identity namespace (``atoms.info["gg_namespace"]``); ``gg_id`` of
+  atoms added later are hashed values in ``[2^24, 2^31)`` instead of ``max + 1``.
+* ``Gcbh.optimize`` overrides must return an :class:`~gg.gcbh.OptResult`; the ``(atoms, energy)``
+  tuple form and ``OptResult`` tuple unpacking are removed. Checkpoints are restored only when their
+  ``version`` equals ``CHECKPOINT_VERSION``.
+* Removed unused arguments ``self_interaction`` / ``bothways`` of ``get_surface_sites_by_coordination``,
+  ``Sites.get_graph`` and ``SurfaceSites.get_sites``, and the alias
+  ``extract_lowest_energy_from_outlog`` (use ``extract_final_energy_from_outlog``).
+* **No minima archive.** ``gg.archive`` / ``MinimaArchive`` and the ``minima.jsonl`` / ``minima.traj``
+  files are removed. Every run stores structures and records in a network (``network.sqlite`` by
+  default); ``Gcbh.archive`` is ``Gcbh.memory`` (:class:`gg.memory.SearchMemory`, same ``records`` /
+  ``is_new`` / ``read_structure``), checkpoint keys ``n_archive`` / ``n_struct`` became ``n_memory`` /
+  ``net_run``. ``get_entries_from_archive(archive_path=...)`` is ``get_entries_from_network(network_path=...)``,
+  ``plot_phase_diagram_from_run(archive=...)`` takes ``network=``, ``gg export`` takes a network or run
+  directory and ``gg phase-diagram`` ``--network``. Populations: ``PopulationWalker(shared_path=...)`` is
+  ``shared_upto`` (an event id) and ``PopulationConfig.network`` defaults to ``network.sqlite``;
+  ``shared.*`` files are gone. Network schema version 2 (events carry ``info``). ``Gcbh`` assigns
+  persistent atom ids (``gg_id``) to its structures and to every modifier output.
+* ``Rule.apply_traced`` returns the change record; ``Rule.hash`` / ``Rule.deterministic`` added.
+* New run key ``network`` (GCBH) and ``PopulationConfig.network``; modifier files accept a top-level
+  ``grammar:`` block and ``{grammar: name}`` modifiers.
+
 Migration and compatibility notes (0.7)
-=======================================
+---------------------------------------
 
 Python workflows, input files and the ``add_mono`` / ``add_bi`` scripts keep working. Changes in
 behaviour are listed here.

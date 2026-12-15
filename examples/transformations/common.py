@@ -72,7 +72,7 @@ def short_gcbh(atoms, calc, input_yaml, workdir, steps):
         bh = Gcbh(atoms, config_file=input_yaml)
         bh.run(steps=steps)
         print(f"GCBH: {bh.c['nsteps']} steps, best Omega {bh.c['fe_min']:.3f} eV, "
-              f"{bh.c['n_relax']} relaxations, archive {len(bh.archive)} minima")
+              f"{bh.c['n_relax']} relaxations, {len(bh.memory)} search records")
         return bh
     finally:
         os.chdir(top)
@@ -80,7 +80,7 @@ def short_gcbh(atoms, calc, input_yaml, workdir, steps):
 
 class BookkeepingCalculator:
     """Energy = sum of per-element constants, zero forces: geometry stays as proposed. It only
-    exercises proposal, validation, archive, uniqueness and Omega accounting (no chemistry)."""
+    exercises proposal, validation, network records, uniqueness and Omega accounting (no chemistry)."""
 
     def __new__(cls, energies=None):
         from ase.calculators.calculator import Calculator, all_changes  # pylint: disable=import-outside-toplevel

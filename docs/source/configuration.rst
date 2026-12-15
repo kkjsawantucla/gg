@@ -133,9 +133,10 @@ Bond criteria
 -------------
 
 All bond graphs use one implementation (:mod:`gg.graph`): atoms ``i`` and ``j`` (any periodic image)
-are bonded when ``d <= max(max_bond, max_bond_ratio * (r_i + r_j))``. The **uniqueness** graph of
-``Gcbh`` additionally keeps its historical ceiling ``d < r_i + r_j + 0.6`` Angstrom (``bond_cap``), so
-fingerprints of historical runs are unchanged; selections and transformations (``graph:`` of the
-transformation file, default ``max_bond_ratio: 1.2``) have no ceiling, as before. Small periodic cells
+are bonded when ``d <= max(max_bond, max_bond_ratio * (r_i + r_j))``. The two numbers form one
+:class:`gg.graph.ConnectivityPolicy` shared by selections, sites, patterns, rule validation,
+fingerprints, graph differences and the configuration-space network (:doc:`periodic_graphs`). Since
+0.8 there is no separate uniqueness ceiling (gg <= 0.7 capped the uniqueness graph at
+``r_i + r_j + 0.6`` Angstrom). Small periodic cells
 are handled exactly: bonds to several images of the same neighbour and to an atom's own image are
 kept and enter fingerprints and isomorphism tests (:doc:`migration`).

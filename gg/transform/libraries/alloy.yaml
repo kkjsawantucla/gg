@@ -1,0 +1,40 @@
+# Alloy ordering, segregation and subsurface migration (composition conserving).
+library: {name: alloy, version: "1.0", doc: "Segregation, antisites and surface-subsurface exchange"}
+rules:
+  antisite_swap:
+    version: "1.0"
+    doc: Exchange two bonded atoms of different elements. Discrete, self-inverse.
+    parameters:
+      a: {doc: first element}
+      b: {doc: second element}
+    inverse: self
+    preset: antisite
+    element_a: "${a}"
+    element_b: "${b}"
+  segregation:
+    version: "1.0"
+    doc: Exchange `element` in the subsurface (layers `depth`) with a surface `host` atom.
+    parameters:
+      element: {doc: segregating element}
+      host: {doc: host element}
+      within: {default: substrate}
+    preset: segregation
+    element: "${element}"
+    host: "${host}"
+    within: "${within}"
+  subsurface_migration:
+    version: "1.0"
+    doc: Move a surface `element` atom into a subsurface void.
+    parameters:
+      element: {doc: element}
+    inverse: surface_emergence
+    preset: surface_to_subsurface
+    element: "${element}"
+  surface_emergence:
+    version: "1.0"
+    doc: Move a subsurface `element` atom back to a surface site.
+    parameters:
+      element: {doc: element}
+    inverse: subsurface_migration
+    preset: subsurface_to_surface
+    element: "${element}"

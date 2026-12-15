@@ -433,11 +433,6 @@ def extract_final_energy_from_outlog(file_path):
     return parse_ase_log(file_path)[0]
 
 
-# Historical names. They always returned what the code needed (the final energy for logs);
-# the OSZICAR variant keeps its "lowest E0" semantics for users who rely on it.
-extract_lowest_energy_from_outlog = extract_final_energy_from_outlog
-
-
 def extract_lowest_energy_from_oszicar(file_path):
     """Lowest ``E0`` of an OSZICAR file. Prefer ``extract_final_energy_from_oszicar``, which
     corresponds to the final geometry."""

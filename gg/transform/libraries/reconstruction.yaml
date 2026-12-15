@@ -1,0 +1,44 @@
+# Collective reconstructions and surface/interface rearrangements (sampled, not enumerable).
+library: {name: reconstruction, version: "1.0", doc: "Collective surface and interface moves"}
+rules:
+  row_shift:
+    version: "1.0"
+    doc: Shift a row of atoms of `select` along a lattice direction (missing-row type moves).
+    parameters:
+      select: {doc: selection of the layer}
+      direction: {default: a}
+    preset: row_shift
+    select: "${select}"
+    direction: "${direction}"
+  island_growth:
+    version: "1.0"
+    doc: Move an isolated `element` adatom next to another one (island nucleation / growth).
+    parameters:
+      element: {doc: adatom element}
+    preset: island_growth
+    element: "${element}"
+  adatom_extraction:
+    version: "1.0"
+    doc: Pull a surface atom out onto an adsorption site (adatom + vacancy pair).
+    parameters:
+      element: {default: null}
+    inverse: adatom_incorporation
+    preset: adatom_extraction
+    element: "${element}"
+  adatom_incorporation:
+    version: "1.0"
+    doc: Put an adatom of `element` into a surface vacancy.
+    parameters:
+      element: {doc: element}
+    inverse: adatom_extraction
+    preset: adatom_incorporation
+    element: "${element}"
+  layer_rattle:
+    version: "1.0"
+    doc: Gaussian displacement of the atoms of a region (relaxation seed for amorphous / interface regions).
+    parameters:
+      select: {doc: region}
+      stdev: {default: 0.15}
+    preset: region_rattle
+    select: "${select}"
+    stdev: "${stdev}"

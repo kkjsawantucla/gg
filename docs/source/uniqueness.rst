@@ -1,7 +1,7 @@
 Structure uniqueness
 ====================
 
-The visited-structure filter and the archive use two kinds of criteria.
+The visited-structure filter and the search memory (:mod:`gg.memory`) use two kinds of criteria.
 
 Graph criterion (default)
 -------------------------

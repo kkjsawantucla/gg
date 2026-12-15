@@ -15,7 +15,7 @@ from ase.data.colors import jmol_colors
 from ase.build import molecule
 from ase.collections import g2
 from gg.data import adsorbates
-from gg.graph import LEGACY_BOND_CAP, is_periodic_multi, structure_graph
+from gg.graph import is_periodic_multi, structure_graph
 
 __author__ = "Kaustubh Sawant"
 
@@ -70,19 +70,16 @@ def are_points_collinear_with_tolerance(
 
 
 def atoms_to_graph(
-    atoms: Atoms, nl=None, max_bond: float = 0, max_bond_ratio: float = 0, bond_cap=LEGACY_BOND_CAP
+    atoms: Atoms, max_bond: float = 0, max_bond_ratio: float = 0
 ) -> Graph:
-    """Historical-style bond graph (``"<symbol>_<index>"`` nodes), see :func:`gg.graph.structure_graph`.
+    """Bond graph with ``"<symbol>_<index>"`` nodes, see :func:`gg.graph.structure_graph`.
 
-    ``nl`` is accepted for backward compatibility and ignored: connectivity always comes from
-    the shared implementation in :mod:`gg.graph` (whose default ``bond_cap`` reproduces the
-    natural-cutoff ``NeighborList`` that callers used to pass). Small periodic cells no longer
-    raise; multi-image and self-image bonds are recorded as edge/node attributes.
+    Uses exactly the connectivity criterion of selections and transformations
+    (:class:`gg.graph.ConnectivityPolicy`); there is no separate uniqueness cutoff.
     """
-    del nl
     if max_bond == 0 and max_bond_ratio == 0:
         raise RuntimeError("Please Specify bond information")
-    return structure_graph(atoms, max_bond_ratio=max_bond_ratio, max_bond=max_bond, bond_cap=bond_cap)
+    return structure_graph(atoms, max_bond_ratio=max_bond_ratio, max_bond=max_bond)
 
 
 def get_wl_hash(graph: Graph, iterations: int = 3, node_attr: str = "symbol") -> str:

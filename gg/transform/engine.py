@@ -34,6 +34,8 @@ Rule specification (YAML or dict)::
 Site specifications (``to:``) are described in :mod:`gg.transform.placement`.
 """
 
+import hashlib
+import json
 from itertools import islice
 from typing import Optional, Union
 import numpy as np
@@ -434,6 +436,12 @@ def _rattle(state: _State, arg, rng):
 
 
 GEOMETRIC_ACTIONS = {"displace", "translate", "rotate", "rattle"}  # connectivity unchanged by intent
+DISCRETE_ACTIONS = {"remove", "replace", "swap"}  # outcome fully determined by the match
+
+
+def definition_hash(spec) -> str:
+    """SHA-256 (16 hex digits) of the canonical JSON of a rule / composite definition."""
+    return hashlib.sha256(json.dumps(spec, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 # ----------------------------------------------------------------------------- validation
@@ -525,9 +533,25 @@ class Rule:
             return found[: self.max_matches], False
         return self.pattern.iter_matches(ctx, rng, max_steps=self.max_search), True
 
+    @property
+    def hash(self) -> str:
+        """Definition hash of the rule specification (see :func:`definition_hash`)."""
+        return definition_hash(self.spec)
+
+    @property
+    def deterministic(self) -> bool:
+        """True if every action is a discrete relabelling (remove / replace / swap): the
+        candidate is then fully determined by the match (finite, exactly enumerable)."""
+        return all(name in DISCRETE_ACTIONS for name, _ in self.actions)
+
     def apply(self, atoms: Atoms, match: dict, rng: np.random.Generator) -> Atoms:
         """New structure from ``atoms`` (not modified) and one pattern match; raises
         :class:`TransformationError` if the candidate is invalid."""
+        return self.apply_traced(atoms, match, rng)[0]
+
+    def apply_traced(self, atoms: Atoms, match: dict, rng: np.random.Generator):
+        """:meth:`apply` plus the change record ``{changed, removed, added, labels}`` (persistent
+        ids; ``labels`` maps pattern / added labels to ids)."""
         work = custom_copy(atoms)
         ensure_ids(work)
         before = {int(i): (n, p) for i, n, p in zip(work.arrays["gg_id"], work.numbers, work.positions)}
@@ -544,7 +568,10 @@ class Rule:
             frac[:, work.pbc] %= 1.0
             pos[moved] = work.cell.cartesian_positions(frac)
             work.positions = pos
-        return work
+        changes = {"changed": sorted(state.changed - state.added - state.removed),
+                   "removed": sorted(state.removed), "added": sorted(state.added - state.removed),
+                   "labels": dict(state.labels)}
+        return work, changes
 
     def _validate(self, state: _State, before: dict, protected: set, original: Atoms):
         atoms = state.atoms

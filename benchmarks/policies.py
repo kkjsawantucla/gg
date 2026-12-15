@@ -149,10 +149,10 @@ def one(job):
         wall = time.perf_counter() - t0
         stats = bh.policy.state_dict()["stats"]
         calc_time = sum(v["time"] for v in stats.values())
-        minima = [(r["omega"], r["formula"], r.get("modifier")) for r in bh.archive.records
+        minima = [(r["omega"], r["formula"], r.get("modifier")) for r in bh.memory.records
                   if r.get("omega") is not None]
         # structures (relaxed minima) for post-hoc unique counting
-        structs = [bh.archive.read_structure(r["structure"]) for r in bh.archive.records if r.get("omega") is not None]
+        structs = [bh.memory.read_structure(r["structure"]) for r in bh.memory.records if r.get("omega") is not None]
         from gg.descriptors import sorted_distance_descriptor
         descs = [sorted_distance_descriptor(a, 4.0) for a in structs]
         res = {"config": name, "system": system, "seed": seed, "curve": curve, "wall": wall, "relax_wall": calc_time,

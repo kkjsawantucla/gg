@@ -34,7 +34,7 @@ def test_restart_is_reproducible_and_checkpointed(workdir):  # noqa: F811
 def test_novelty_is_recorded_with_geometry(workdir):  # noqa: F811
     bh = make(CONFIG + "geometry: {tol_post: 0.3}\n")
     bh.run(steps=4)
-    nov = [r["novelty"] for r in bh.archive.records if "novelty" in r]
+    nov = [r["novelty"] for r in bh.memory.records if "novelty" in r]
     assert nov and all(0.0 <= x <= 1.0 for x in nov)
 
 

@@ -28,7 +28,7 @@ The historical scripts ``add_mono`` and ``add_bi`` (:doc:`command_line`) are unc
    * - ``gg resume [input.yaml]``
      - continue from ``current_status.pkl`` (same options)
    * - ``gg status [DIR]``
-     - steps, current and lowest grand potential, relaxations, archive summary, per-modifier counts
+     - steps, current and lowest grand potential, relaxations, search-record summary, per-modifier counts
    * - ``gg inspect FILE``
      - composition, cell, periodicity, tags, constraints, per-atom arrays, bonds, layers of a
        structure (or a run directory)
@@ -44,11 +44,11 @@ The historical scripts ``add_mono`` and ``add_bi`` (:doc:`command_line`) are unc
        ``--termination`` / ``--list-terminations``, ``--symmetric``, ``--fix``, ``--orthogonal``
    * - ``gg generate vacancies|dopants|coverage|particle|overlayer FILE``
      - initial configurations (:doc:`preparation`)
-   * - ``gg export [ARCHIVE]``
-     - archived minima to any ASE format, or a folder of POSCARs (``-o dir/``); ``--lowest N``,
+   * - ``gg export [NETWORK]``
+     - minima of a run (network database or run directory) to any ASE format, or a folder of POSCARs (``-o dir/``); ``--lowest N``,
        ``--unique``, ``--kind``
    * - ``gg phase-diagram N1 N2``
-     - 2D phase diagram from the minima archive (``--input`` with the chemical potentials, ``--limits``)
+     - 2D phase diagram from the minima in ``network.sqlite`` (``--network``) (``--input`` with the chemical potentials, ``--limits``)
    * - ``gg report [DIR]``
      - Markdown (``-o report.md``) or HTML (``-o report.html``) summary of a run
 

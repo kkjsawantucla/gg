@@ -1,9 +1,10 @@
-"""Geometry-aware uniqueness: descriptor invariances and the archive's pre/post-relaxation use."""
+"""Geometry-aware uniqueness: descriptor invariances and the search memory's pre/post-relaxation use."""
 import numpy as np
 import networkx as nx
 import pytest
 from ase.build import fcc111, add_adsorbate
-from gg.archive import MinimaArchive
+from gg.memory import SearchMemory
+from gg.network import Network
 from gg.descriptors import (rdf_descriptor, descriptor_distance, sorted_distance_descriptor,
                             sorted_distance_metric)
 
@@ -68,19 +69,22 @@ def blind_graph(atoms):
 
 
 @pytest.fixture
-def archive(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def archive(tmp_path):
+    class Memory(SearchMemory):
+        def add(self, atoms, kind="minimum", **kw):  # minima by default, as a GCBH step records them
+            return super().add(atoms, kind, **kw)
 
-    def make(geometry, **counts):
-        return MinimaArchive("minima", blind_graph, {"check_graphs": True, "method": "fullgraph", "depth": 3},
-                             geometry=geometry, **counts)
+    def make(geometry, n_records=None):
+        return Memory(Network(str(tmp_path / "n.sqlite")), blind_graph,
+                      {"check_graphs": True, "method": "fullgraph", "depth": 3},
+                      geometry=geometry, run="r", walker="0", n_records=n_records)
     return make
 
 
 def test_graph_only_merges_what_the_graph_cannot_see(archive):
     ar = archive(None)
     ar.add(structure("fcc"), proposal=structure("fcc"), energy=0.0)
-    assert not ar.is_new(blind_graph(None), atoms=structure("hcp"))  # historical behaviour: duplicate
+    assert not ar.is_new(blind_graph(None), atoms=structure("hcp"))  # graph criterion alone: duplicate
 
 
 def test_geometric_prefilter_keeps_different_sites_and_drops_symmetric_twins(archive):
@@ -105,8 +109,7 @@ def test_postrelax_new_minimum_flag(archive):
 def test_geometry_buckets_are_rebuilt_after_a_restart(archive):
     ar = archive({"tol_post": 0.3})
     ar.add(structure("fcc"), energy=0.0)
-    ar.close()
-    again = archive({"tol_post": 0.3}, n_records=1, n_structures=1)  # same files, fresh process state
+    again = archive({"tol_post": 0.3}, n_records=1)  # same database, fresh process state
     assert not again._geo
     assert again.add(twin(structure("fcc")), energy=0.0)["new_minimum"] is False
 

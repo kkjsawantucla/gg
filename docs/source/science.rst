@@ -43,10 +43,10 @@ microscopically reversible, proposals are filtered by graph novelty, the tempera
 so visit frequencies do not follow :math:`\exp(-\Omega/k_BT)`. Use the minima it finds as candidates for phase
 diagrams (:mod:`gg.phase_diag`) or free-energy corrections, not as a thermodynamic ensemble.
 
-Graph filter and the minimum archive
-------------------------------------
+Graph filter and the search memory
+----------------------------------
 
-A proposal whose graph is isomorphic (``graph_method``) to a graph in the archive is not relaxed again. The archive (``minima.jsonl``/``minima.traj``, indexed by fingerprint) holds
+A proposal whose graph is isomorphic (``graph_method``) to a remembered graph is not relaxed again. The search memory (the walker's records in the network, indexed by fingerprint) holds
 **successfully relaxed** structures (proposal and relaxed graph); failed or unconverged relaxations are only
 logged, so a structural class is never excluded because one relaxation failed. Geometric moves (``Rattle``, ``Translate``) keep
 the bond graph and therefore bypass the filter (``graph_filter = False``); their result is still compared by its energy.

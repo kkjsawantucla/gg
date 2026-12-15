@@ -1,0 +1,66 @@
+# Point defects: vacancies, interstitials, substitutions, defect migration.
+library: {name: defects, version: "1.0", doc: "Vacancy and interstitial chemistry"}
+rules:
+  vacancy_formation:
+    version: "1.0"
+    doc: Remove one `element` atom (optionally restricted by `select`) to the reservoir.
+    parameters:
+      element: {doc: element}
+      select: {default: all}
+    inverse: vacancy_filling
+    preset: vacancy
+    element: "${element}"
+    select: "${select}"
+  vacancy_filling:
+    version: "1.0"
+    doc: Put an `element` atom back into an empty lattice site of the host sublattice.
+    parameters:
+      element: {doc: element}
+      host: {default: null, doc: sublattice element(s) defining the lattice}
+    inverse: vacancy_formation
+    preset: fill_vacancy
+    element: "${element}"
+    host: "${host}"
+  vacancy_migration:
+    version: "1.0"
+    doc: Move an `element` atom into a neighbouring empty lattice site (vacancy hop).
+    parameters:
+      element: {doc: element}
+      max_distance: {default: 3.6}
+    inverse: self
+    preset: vacancy_migration
+    element: "${element}"
+    max_distance: "${max_distance}"
+  interstitial_insertion:
+    version: "1.0"
+    doc: Insert `element` into an interstitial void (below the surface by default).
+    parameters:
+      element: {doc: element}
+      kind: {default: any}
+    preset: interstitial
+    element: "${element}"
+    kind: "${kind}"
+  substitution:
+    version: "1.0"
+    doc: Replace one `element` atom by `new_element` (dopant). Discrete; exactly enumerable.
+    parameters:
+      element: {doc: replaced element}
+      new_element: {doc: new element}
+      select: {default: all}
+    inverse: substitution_back
+    preset: substitution
+    element: "${element}"
+    new_element: "${new_element}"
+    select: "${select}"
+  substitution_back:
+    version: "1.0"
+    doc: Inverse of `substitution` (parameters in the same order as the forward rule).
+    parameters:
+      element: {doc: element of the forward rule}
+      new_element: {doc: new element of the forward rule}
+      select: {default: all}
+    inverse: substitution
+    preset: substitution
+    element: "${new_element}"
+    new_element: "${element}"
+    select: "${select}"

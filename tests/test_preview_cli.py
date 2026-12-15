@@ -116,7 +116,7 @@ def test_cli_workflow(tmp_path, capsys, monkeypatch):
     capsys.readouterr()
     assert _gg("status", "--json") == 0
     status = json.loads(capsys.readouterr().out)
-    assert status["nsteps"] >= 2 and status["archive"]["records"] >= 2
+    assert status["nsteps"] >= 2 and status["search"]["records"] >= 2
     assert _gg("export", "-o", "minima.extxyz", "--lowest", 2) == 0
     assert len(read("minima.extxyz", ":")) == 2
     assert _gg("report", "-o", "report.md") == 0 and "Lowest minima" in open("report.md").read()

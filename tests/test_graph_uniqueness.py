@@ -2,15 +2,12 @@
 import numpy as np
 import pytest
 from ase.build import fcc111, add_adsorbate
-from ase.neighborlist import NeighborList, natural_cutoffs
 from gg.utils_graph import (atoms_to_graph, get_unique_atoms, get_unique_graph_indexes,
                             is_unique_graph)
 
 
 def graph(atoms):
-    nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
-    nl.update(atoms)
-    return atoms_to_graph(atoms, nl, max_bond_ratio=1.2)
+    return atoms_to_graph(atoms, max_bond_ratio=1.2)
 
 
 @pytest.fixture(scope="module")
