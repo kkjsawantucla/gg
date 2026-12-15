@@ -41,6 +41,18 @@ Follow these steps to install the software:
       pip install .
 
 
+Check the installation
+----------------------
+
+.. code-block:: bash
+
+   gg --help
+   gg --version
+
+Then follow :doc:`tutorial`. Everything runs offline; optional extras are ``.[test]`` (pytest),
+``.[docs]`` (Sphinx) and ``.[ai]`` (natural-language helpers, network and API key required).
+
+
 Updating the Software
 ---------------------
 The code is currently under active development.

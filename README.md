@@ -45,6 +45,39 @@ pip install -e ".[test]"
 pytest
 ~~~
 
+## Quick start (no Python needed)
+~~~bash
+gg generate slab Cu.cif --miller 1 1 1 --layers 4 --size 3 3 --fix 2 -o slab.extxyz
+gg sites slab.extxyz --unique --subsurface -o sites.extxyz      # view with: ase gui sites.extxyz
+gg init . --structure slab.extxyz                                # template input.yaml + transformations.yaml
+gg validate input.yaml                                           # path-specific errors before any calculation
+gg preview transformations.yaml --structure slab.extxyz --count 5 --seed 42 -o candidates.extxyz
+gg run input.yaml --steps 50                                     # calculator: emt / module:factory / script
+gg status && gg export -o minima.extxyz --lowest 10 && gg report -o report.html
+~~~
+A complete, runnable version is in `examples/tutorial/`. Everything works offline.
+
+## What is new in 0.7: consolidation and usability
+* **One graph implementation** (`gg.graph`) for uniqueness, archive fingerprints, sites, selections and
+  transformations; exact periodic connectivity for small, triclinic and partially periodic cells
+  (multi-image and self-image bonds), identical edges to 0.6 on previously supported structures,
+  versioned fingerprints (old archives are re-fingerprinted, never misread).
+* **Persistent atom identities** (`gg.identity`): ids, tags, constraints, magnetic moments, charges and
+  custom arrays survive the archive, `.traj`/extended XYZ, external optimizer scripts and VASP output
+  (sidecar + `ase-sort.dat`); correspondence is never guessed from positions.
+* **Configuration validation** (`gg.validate`, `gg validate`): every key, selection, label, action,
+  preset, modifier argument, chemical potential, calculator and referenced file, with configuration
+  paths and spelling suggestions; `Gcbh` refuses invalid inputs before generating anything.
+* **`gg` command line**: init, validate, run, resume, status, inspect, sites, preview, generate,
+  export, phase-diagram, report.
+* **Structure preparation** (`gg.prepare`): slabs for any Miller index, terminations, symmetric slabs,
+  layers, constraints, ontop/bridge/hollow/fourfold sites (image-aware, grouped by environment),
+  subsurface/interstitial/vacancy sites, vacancies, dopants, coverages, supported particles, overlayers.
+* **Candidate preview** (`gg.preview`, `gg preview`): matched patterns, added/removed/replaced/moved
+  atoms, composition and bond changes, duplicates and rejection reasons, extended XYZ / HTML output.
+* Pattern search bounds (`max_search`) and vacancy detection by reference structure or user lattice.
+* See *Migration and compatibility notes* in the documentation for behaviour changes.
+
 ## What is new in 0.6: declarative chemical transformations
 * **Atom selection language** (`gg.selection`): elements, tags, persistent ids, layers, exposure depth
   (surface / subsurface / bulk, also for particles), coordination, graph neighbourhoods, distances,
@@ -71,7 +104,7 @@ pytest
 * Evaluation counters, and a reproducible benchmark suite in `benchmarks/` (results and caveats in `docs/research/`).
 
 ## Usage
-For usage check https://graph-gcbh.readthedocs.io/en/latest/index.html
+Command line: `gg --help`. Python API and documentation: https://graph-gcbh.readthedocs.io/en/latest/index.html
 
 ## Cite
 K. J. Sawant, P. Sautet, 2025, DOI 10.26434/chemrxiv-2025-t71bx (see also `CITATION.cff`)

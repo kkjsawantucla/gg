@@ -108,6 +108,7 @@ Rule
 ``max_matches``                                 enumerate at most this many matches, otherwise sample matches lazily (5000)
 ``max_attempts``                                number of (match, placement) attempts before giving up (50)
 ``repeat``                                      apply the rule ``n`` (or ``[min, max]``) times in a row (correlated moves)
+``max_search``                                  bound on pattern-search steps; reaching it is reported (``Pattern.stats``)
 ==============================================  ================================================================================
 
 Pattern
@@ -128,6 +129,19 @@ Pattern
 Matching is a subgraph monomorphism: required bonds must exist, additional bonds may exist (restrict
 them with ``coordination`` or ``not_bonded``). Labels always map to distinct atoms. Labels without
 any bond or distance relation are matched independently (correlated defects).
+
+How the search works, and what it guarantees:
+
+* Each label is first filtered by its selection (element, region, coordination, ...), vectorised.
+* Labels are ordered most-constrained first; labels bonded to an assigned label only consider its
+  graph neighbours, and labels linked by a ``distances`` window with an upper bound only consider
+  atoms inside that window (vectorised pruning), before any further test.
+* Matches are generated lazily (constant memory apart from ``unique: true`` bookkeeping).
+* Up to ``max_matches`` matches are enumerated **exactly**; beyond that a randomised depth-first
+  search draws matches lazily. That draw is reproducible (seeded) but **not uniform** over matches.
+* ``max_search`` bounds the total number of search steps; when it is reached the search stops and
+  ``Pattern.stats["truncated"]`` is set. ``gg validate`` warns about patterns with more than two
+  unconnected label groups, and ``gg preview`` shows how often a rule finds no match.
 
 Actions
 ^^^^^^^
@@ -272,7 +286,7 @@ Capability                          How
 Adsorption / desorption             ``add`` / ``remove`` actions, historical ``Add`` / ``Remove`` from YAML
 Dissociation, association           ``dissociate`` / ``associate`` presets (fragments carried and oriented)
 (De)hydrogenation, proton transfer  ``hydrogenate``, ``dehydrogenate``, ``transfer``, ``proton_transfer``
-Vacancies (any depth), filling      ``vacancy``, ``fill_vacancy`` (``vacancy`` sites, no reference lattice)
+Vacancies (any depth), filling      ``vacancy``, ``fill_vacancy`` (``vacancy`` sites; geometry, reference or lattice method)
 Interstitials, Frenkel, Schottky    ``interstitial``, ``frenkel``, ``schottky`` (``void`` sites)
 Migration                           ``vacancy_migration``, ``interstitial_migration``, ``surface_to_subsurface``,
                                     ``subsurface_to_surface``, ``atom_hop``
@@ -289,15 +303,16 @@ Known limitations:
 * Rules are structure *generators*. They make no statement about energetics, kinetics, charges or
   oxidation states, and impose no valence rules; the calculator decides. Expected-connectivity checks
   use the structural connectivity graph, which depends on ``max_bond_ratio``.
-* Pattern matching enumerates up to ``max_matches`` matches (then samples lazily). Patterns with
-  several *unconnected* labels and no distance window grow combinatorially; add ``distances`` windows.
+* Pattern matching enumerates up to ``max_matches`` matches (then samples lazily, not uniformly).
+  Patterns with several *unconnected* labels and no distance window grow combinatorially; add
+  ``distances`` windows or ``max_search``.
 * Void and vacancy detection rely on a Delaunay tessellation of the host and on a covalent-radius
   ``fit``; very open or amorphous hosts produce many small voids (raise ``min_clearance``). Vacancy
   identification compares neighbour shells with existing atoms of the same kind, so a vacancy of a
   species that has no remaining representative in a similar environment is not recognised.
 * Sublattice completion (outermost-layer vacancies) assumes that the like-atom sublattice repeats
   locally; strongly reconstructed outermost layers may need ``fill_vacancy`` with explicit sites
-  (``type: custom``).
+  (``type: custom``) or one of the explicit vacancy methods below.
 * Atom selections by exposure depth use a cone criterion (default 50 degrees for atoms, 75 for void
   sites); adjust ``cone`` for very open surfaces (e.g. fcc(110)) and use ``direction: radial`` for
   particles.
@@ -309,3 +324,37 @@ Known limitations:
   Correspondence is never inferred from positions: see :mod:`gg.identity` and :doc:`migration`.
 * Small periodic cells are supported: bonds to several images of a neighbour and to an atom's own
   image are kept (see :mod:`gg.graph`).
+
+
+Vacancy and interstitial site methods
+-------------------------------------
+
+A geometric void is not necessarily a physical vacancy or a stable interstitial. Choose the method
+that fits the system:
+
+=========================================================  =====================================================================
+``{type: vacancy}`` (``method: geometry``, default)        Delaunay voids + sublattice completion + element-resolved
+                                                           neighbour-shell comparison with existing atoms (``like``,
+                                                           ``like_scale``, ``like_tol``, ``like_dist_tol``). No reference.
+``{type: vacancy, method: reference, reference: f.vasp}``  sites of a reference (pristine) structure with the same cell that
+                                                           have no atom within ``tol`` (0.8 Angstrom); ``element`` restricts
+                                                           the reference sites. Robust for distorted and amorphous hosts.
+``{type: vacancy, method: lattice, positions: [...]}``     user-supplied lattice sites (``fractional: true`` for fractional
+                                                           coordinates), vacant when no atom is within ``tol``
+``match_environment: true``                                (reference / lattice) additionally require the shell comparison
+``{type: custom, positions: [...]}``                       explicit coordinates, no vacancy test
+``{type: void, ...}``                                      interstitial voids (``kind``, ``coordination``, ``exposed``, ...)
+=========================================================  =====================================================================
+
+All of them are entries of the same site-type registry (``gg.transform.placement.SITE_TYPES``), so
+they work in every ``to:`` of a rule, in presets (``fill_vacancy``, ``interstitial``, ...) and in
+``gg sites --vacancy EL [--reference pristine.vasp]``.
+
+Previewing transformations
+--------------------------
+
+``gg preview`` (or :func:`gg.preview.preview`) draws candidates from every modifier with a seeded
+stream, without any calculator, and reports for each attempt the matched pattern (rule and
+``label -> gg_id``), atoms added / removed / replaced / moved, the composition change, bonds formed and
+broken, duplicates (graph-equivalent to the input or to an earlier candidate) and the reason of every
+rejection. See :doc:`cli`.

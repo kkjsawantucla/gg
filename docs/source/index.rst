@@ -10,6 +10,10 @@ g(raph)-g(cbh) Documentation
    :maxdepth: 2
 
    installation
+   tutorial
+   cli
+   configuration
+   preparation
    GCBH
    policies
    population
@@ -23,4 +27,5 @@ g(raph)-g(cbh) Documentation
    command_line
    examples
    helper
+   migration
    support

@@ -1,6 +1,8 @@
 Command Line Tools
 ==================
 
+The main command line interface is ``gg`` (:doc:`cli`). The historical scripts below remain available.
+
 We have created simple command line tools as a wrapper to the Add :ref:`Modifiers` so they can be used independently.
 
 Add Mono
