@@ -42,10 +42,11 @@ modifiers:
       expect: {bonded: [[O, H2]]}
   OH_dissociation: {preset: dissociate, bond: [O, H], select: adsorbate}
   O_H_association: {preset: associate, pair: [O, H], select: adsorbate}
-  O_down:                      # surface O -> subsurface void (tetrahedral or octahedral)
+  O_down:                      # surface O atom -> subsurface void (tetrahedral or octahedral)
     preset: surface_to_subsurface
     element: O
-    select: {and: [adsorbate, {depth: {value: 1, within: all}}]}
+    # atomic O only: O of H2O / OH (bonded to H) stays on the surface
+    select: {and: [adsorbate, {depth: {value: 1, within: all}}, {not: {neighbors: {of: {element: H}}}}]}
     host: substrate
   O_up: {preset: subsurface_to_surface, element: O, select: {and: [adsorbate, {not: {depth: {value: 1, within: all}}}]}}
   O_subsurface_insert:          # grand canonical: insert O directly between layers 1 and 2
