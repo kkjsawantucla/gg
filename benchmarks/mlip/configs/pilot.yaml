@@ -1,0 +1,27 @@
+# Pilot campaign (paid; requires explicit authorization, maximum $5). Formate/Cu(111) primary, OH/Cu(111) control.
+# Stage 1 (calibration) measures CPU and GPU throughput on ~20 structures; stage 2 (the search/placement jobs) is sized
+# from the MEASURED seconds per force evaluation by `benchmarks.cloud.modal_runner plan`, never from the assumption
+# below, which only bounds the dry-run estimate (deliberately pessimistic).
+campaign: pilot
+calculator: {model: mace-mp-0-small, dtype: float32}
+alt_calculators:   # MH-1 needs an explicit head that is checked against the checkpoint before any paid work
+  - {model: mace-mh-1, head: omat_pbe, dtype: float32}
+relax: {fmax: 0.05, steps: 300, optimizer: bfgs}
+seeds: [0, 1, 2]
+calibration:
+  systems: [formate-cu111, oh-cu111]
+  n_structures: 10        # per system: 20 calibration structures in total
+  devices: [cpu, gpu]
+placement:
+  systems: [formate-cu111, oh-cu111]
+  methods: [legacy, rigid, flexible, random_geometric]
+  n_candidates: 20
+sampling:
+  cases: [hcoo-bidentate-cu111-3x3, co3-tridentate-cu111-3x3]
+  n_samples: 2000
+search:
+  systems: [formate-cu111, oh-cu111]
+  methods: [conventional_bh, grammar_gcbh, grammar_ucb, network_explore]
+  budget: 1500
+cost:
+  seconds_per_force_eval: {cpu: 0.5, gpu: 0.08}
