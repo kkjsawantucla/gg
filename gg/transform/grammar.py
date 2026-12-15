@@ -685,10 +685,14 @@ class Grammar:
     def describe(self, name: str) -> dict:
         if name in self.definitions:
             d = self.definitions[name]
+            try:  # parameters without defaults: describe the template only
+                step, specs = self.rule_step(name), d.specs()
+                det = all(r.deterministic for r in step.rules)
+            except GrammarError:
+                specs, det = None, None
             return {"id": d.id, "kind": "rule", "version": d.version, "hash": d.hash, "library": d.library,
                     "doc": d.doc, "parameters": d.parameters, "inverse": d.inverse, "provenance": d.provenance,
-                    "deterministic": all(r.deterministic for r in self.rule_step(name).rules),
-                    "specification": d.specs()}
+                    "deterministic": det, "specification": specs, "template": d.body}
         st = self.step(name)
         return {"id": name, "kind": "composite", "hash": self.hash_of(name), "needs_relax": st.needs_relax,
                 "rules": sorted({leaf.definition.id for leaf in st.leaves()}), "structure": st.describe()}

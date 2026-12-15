@@ -144,7 +144,8 @@ class ASEEvaluator:
         self.optimizer = optimizer
 
     def _calculator(self):
-        return self._calc if hasattr(self._calc, "get_potential_energy") else self._calc()
+        is_instance = not isinstance(self._calc, type) and hasattr(self._calc, "get_potential_energy")
+        return self._calc if is_instance else self._calc()
 
     def relax(self, atoms, budget: Optional[Budget] = None) -> Evaluation:
         from ase.optimize import BFGS  # pylint: disable=import-outside-toplevel

@@ -86,9 +86,10 @@ class PopulationWalker(Gcbh):
         All other arguments: as :class:`Gcbh`.
     """
 
-    def __init__(self, atoms, *args, shared_path: Optional[str] = None, **kwargs):
+    def __init__(self, atoms, *args, shared_path: Optional[str] = None, network: Optional[dict] = None, **kwargs):
         self._shared_path = shared_path
         self._shared = None
+        self._network_spec = network
         self.init_evals = 0
         super().__init__(atoms, *args, **kwargs)
         if os.path.exists(WALKER_META):
@@ -111,6 +112,10 @@ class PopulationWalker(Gcbh):
         finally:
             del self._relax
         self.init_evals = int(sum(cost))
+
+    def _open_network(self, spec):
+        """The pool's network (``PopulationConfig.network``) takes precedence over ``input.yaml``."""
+        return super()._open_network(self._network_spec or spec)
 
     def _write_meta(self):
         meta = {"init_evals": self.init_evals, "graph": dict(self.archive.params), "geometry": self.c["geometry"]}
@@ -165,6 +170,8 @@ class PopulationWalker(Gcbh):
         for traj in (self.traj, self.lm_trajectory):
             traj.close()
         self.archive.close()
+        if self.network is not None:
+            self.network.close()
 
 
 # ---------------------------------------------------------------------------------------------- elite
@@ -278,10 +285,12 @@ class WalkerContext:
     shared_path: Optional[str]
     elite_file: Optional[str]
     workdir: str
+    network: Optional[dict] = None
 
     def walker_kwargs(self) -> dict:
-        """Keyword arguments to pass to :class:`PopulationWalker`: ``restart`` and ``shared_path``."""
-        return {"restart": self.restart, "shared_path": self.shared_path}
+        """Keyword arguments to pass to :class:`PopulationWalker`: ``restart``, ``shared_path`` and
+        ``network`` (every walker records into the same configuration-space network)."""
+        return {"restart": self.restart, "shared_path": self.shared_path, "network": self.network}
 
 
 @dataclass
@@ -299,6 +308,9 @@ class PopulationConfig:
     stagnation_steps: int = 0  # steps without a new own best before a restart from the elite; 0: never
     processes: int = 1  # >1: walkers of an epoch run in worker processes
     mp_start: str = "spawn"
+    # shared configuration-space network (gg.network) every walker records into; a database path
+    # (absolute, or relative to pool_dir). Recording never changes walker decisions.
+    network: Optional[str] = None
 
 
 def _epoch_job(factory, ctx: WalkerContext, allowance: int) -> dict:
@@ -374,7 +386,10 @@ class Population:
         return WalkerContext(
             index=i, seed=self._seed(i), restart=os.path.exists(os.path.join(self._walker_dir(i), "current_status.pkl")),
             shared_path=self.shared_base if has_shared else None,
-            elite_file=self.elite_path if self.cfg.elite_size else None, workdir=self._walker_dir(i))
+            elite_file=self.elite_path if self.cfg.elite_size else None, workdir=self._walker_dir(i),
+            network=None if not self.cfg.network else {
+                "database": os.path.abspath(os.path.join(self.pool_dir, self.cfg.network)),
+                "run": f"population-{self.cfg.seed}", "walker": str(i)})
 
     def _save_state(self):
         state = {"config": asdict(self.cfg), "epoch": self.epoch, "merged": self.merged, "n_events": self.n_events,

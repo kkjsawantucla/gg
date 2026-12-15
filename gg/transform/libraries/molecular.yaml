@@ -1,0 +1,37 @@
+# Molecular dissociation / association and proton transfer (composition conserving).
+library: {name: molecular, version: "1.0", doc: "Bond breaking and forming between adsorbed fragments"}
+rules:
+  dissociation:
+    version: "1.0"
+    doc: Break the bond A-B; the fragment containing B moves to an adsorption site near A.
+    parameters:
+      a: {doc: element of the atom that stays}
+      b: {doc: element of the atom that moves}
+      max_distance: {default: 4.0}
+    inverse: association
+    preset: dissociate
+    bond: ["${a}", "${b}"]
+    max_distance: "${max_distance}"
+  association:
+    version: "1.0"
+    doc: Bond a non-bonded neighbour B (with its fragment) to A.
+    parameters:
+      a: {doc: element of the anchoring atom}
+      b: {doc: element of the atom that moves}
+      max_distance: {default: 4.0}
+    inverse: dissociation
+    preset: associate
+    pair: ["${a}", "${b}"]
+    max_distance: "${max_distance}"
+  proton_transfer:
+    version: "1.0"
+    doc: Move an H bonded to a donor onto a nearby non-bonded acceptor.
+    parameters:
+      donor: {default: O}
+      acceptor: {default: O}
+      max_distance: {default: 3.2}
+    inverse: self
+    preset: proton_transfer
+    donor: "${donor}"
+    acceptor: "${acceptor}"
+    max_distance: "${max_distance}"

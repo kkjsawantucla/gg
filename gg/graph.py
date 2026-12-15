@@ -65,6 +65,8 @@ class ConnectivityPolicy:
     purpose: str = "default"
 
     def __post_init__(self):
+        object.__setattr__(self, "max_bond_ratio", float(self.max_bond_ratio))
+        object.__setattr__(self, "max_bond", float(self.max_bond))
         if self.max_bond <= 0 and self.max_bond_ratio <= 0:
             raise ValueError("Specify a bond criterion: max_bond > 0 or max_bond_ratio > 0")
 
