@@ -37,11 +37,12 @@ if modal.is_local() and not COMMIT:
 
 image = (modal.Image.debian_slim(python_version="3.13")
          .pip_install_from_requirements(os.path.join(REPO, "benchmarks", "requirements", "modal-worker.txt"))
-         .env({"PYTHONPATH": "/root/src", "OMP_NUM_THREADS": "2", "GG_COMMIT": COMMIT,
-               "GG_LEGACY_EXPORT": "/root/gg-legacy", "XDG_CACHE_HOME": MODELS_DIR})
-         .add_local_dir(os.path.join(REPO, "gg"), "/root/src/gg", ignore=["**/__pycache__"])
-         .add_local_dir(os.path.join(REPO, "benchmarks"), "/root/src/benchmarks",
-                        ignore=["results/**", "**/__pycache__"]))
+         # NOTE: never set PYTHONPATH here. Overriding it replaced the Modal runtime's own import path and every
+         # container failed in "runtime initialization" before any user code ran (no logs), Dec 2026.
+         .env({"OMP_NUM_THREADS": "2", "GG_COMMIT": COMMIT, "GG_LEGACY_EXPORT": "/root/gg-legacy",
+               "XDG_CACHE_HOME": MODELS_DIR})
+         # Modal's supported way to ship local packages (placed on the runtime's path); data files included
+         .add_local_python_source("gg", "benchmarks", ignore=["**/__pycache__/**", "results/**"]))
 if modal.is_local():
     from benchmarks.mlip.placement import legacy_export  # pylint: disable=wrong-import-position
     image = image.add_local_dir(legacy_export(), "/root/gg-legacy")  # fails loudly without git history
@@ -63,6 +64,33 @@ def _commit():
 
 def _work(payload):
     return run_invocation(payload, RESULTS_DIR, MODELS_DIR, _commit, os.environ.get("GG_COMMIT", ""))
+
+
+CHECK = dict(cpu=2.0, memory=8192, timeout=600, retries=0, min_containers=0, max_containers=1, scaledown_window=10,
+             volumes={MODELS_DIR: models})
+
+
+def _check(spec: dict) -> dict:
+    """Smoke test of the image before any batch: imports, CUDA, checkpoint (SHA-256 pinned), one energy."""
+    from benchmarks.cloud.worker import smoke_check  # pylint: disable=import-outside-toplevel
+    out = smoke_check(spec, MODELS_DIR, os.environ.get("GG_COMMIT", ""))
+    models.commit()
+    return out
+
+
+@app.function(gpu="L4", **CHECK)
+def check_l4(spec: dict) -> dict:
+    return _check(spec)
+
+
+@app.function(gpu="T4", **CHECK)
+def check_t4(spec: dict) -> dict:
+    return _check(spec)
+
+
+@app.function(gpu="A10G", **CHECK)
+def check_a10g(spec: dict) -> dict:
+    return _check(spec)
 
 
 @app.function(gpu="L4", **COMMON)

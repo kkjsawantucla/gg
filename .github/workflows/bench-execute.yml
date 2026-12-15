@@ -95,6 +95,12 @@ jobs:
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           GG_COMMIT: ${{ github.sha }}
         run: modal deploy --env gg-research benchmarks/cloud/modal_app.py
+      - name: Image smoke check (one GPU call, no retries; cancelled if it does not return; no batch before it passes)
+        timeout-minutes: 12
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: python -m benchmarks.cloud.orchestrate smoke --manifest "$RUNNER_TEMP/plan/manifest.json" --out "$RUNNER_TEMP/out"
       - name: Admit (durable ledger) and submit
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}

@@ -32,8 +32,8 @@ from benchmarks.cloud import manifest as M  # noqa: E402
 from benchmarks.cloud.budget import BudgetError, Ledger, Limits, LedgerUnavailable  # noqa: E402
 from benchmarks.cloud import resources as R  # noqa: E402
 from benchmarks.cloud.ledger_store import FileStore, ModalDictStore  # noqa: E402
-from benchmarks.cloud.worker import (APP_NAME, GPU_FUNCTIONS, VOL_RESULTS, WORKER_RETRIES,  # noqa: E402
-                                     WORKER_TIMEOUT_S)
+from benchmarks.cloud.worker import (APP_NAME, CHECK_FUNCTIONS, CHECK_TIMEOUT_S, GPU_FUNCTIONS,  # noqa: E402
+                                     VOL_RESULTS, WORKER_RETRIES, WORKER_TIMEOUT_S)
 from benchmarks.mlip.run import load_campaign  # noqa: E402
 
 MODAL_ENV = "gg-research"
@@ -54,6 +54,10 @@ class ModalBackend:
     def spawn(self, gpu: str, payload: dict) -> str:
         fn = self.modal.Function.from_name(APP_NAME, GPU_FUNCTIONS[gpu], environment_name=self.env)
         return fn.spawn(payload).object_id
+
+    def spawn_check(self, gpu: str, spec: dict) -> str:
+        fn = self.modal.Function.from_name(APP_NAME, CHECK_FUNCTIONS[gpu], environment_name=self.env)
+        return fn.spawn(spec).object_id
 
     def poll(self, call_id: str) -> tuple:
         """``(state, detail)`` with state in running | done | failed | cancelled | expired."""
@@ -125,6 +129,55 @@ def _payload(man, b, attempt):
     return {"campaign": man["campaign"], "attempt": attempt, "batch": b["batch"], "plan_hash": man["plan_hash"],
             "commit": man["git_commit"], "gpu": man["gpu"], "job_specs": b["job_specs"],
             "soft_deadline_s": min(man["limits"]["max_runtime_s"], WORKER_TIMEOUT_S) - 120}
+
+
+def smoke(man: dict, campaign: dict, ledger: Ledger, backend, run_id: str, actor: str = "", wait_s: float = 480,
+          poll_s: float = 10, clock=time.time, sleep=time.sleep) -> dict:
+    """Run the image smoke check once per (commit, GPU, calculator) before any batch is submitted.
+
+    The call has no retries and a 600 s timeout. If it has not returned within ``wait_s`` (e.g. containers failing
+    in runtime initialization, which Modal keeps restarting while the input is queued) it is **cancelled**, so a
+    broken image costs one short attempt instead of a loop. Accounted in the ledger against the campaign cap under
+    its own run budget (``<run>-smoke``), so it never reduces the stage's authorized budget."""
+    from benchmarks.cloud.budget import Resources  # pylint: disable=import-outside-toplevel
+    init_ledger(ledger, campaign, man, actor)
+    spec = {k: v for k, v in man["calculator"].items() if k != "cache_dir"}
+    batch = "smoke-" + M.sha256_text(M.canonical([man["git_commit"], man["gpu"], spec]))[:16]
+    st = ledger.state()
+    if any(st["attempts"][a]["state"] == "completed" for a in st["batches"].get(batch, [])):
+        return {"status": "skipped", "reason": "smoke check already passed for this commit, GPU and model"}
+    rate = Resources(gpu=man["gpu"]).usd_per_second(man["rates"])
+    lim = Limits(**st["limits"])
+    reserve = (CHECK_TIMEOUT_S + lim.startup_s) * rate
+    est = {"force_evals": 1, "runtime_s": CHECK_TIMEOUT_S, "usd": reserve, "usd_per_second": rate,
+           "reserve_usd": reserve, "exceeds_runtime_limit": False}
+    attempt = ledger.admit(batch, man["plan_hash"], est, ["smoke"], f"{run_id}-smoke", reserve, retry_failed=True,
+                           actor=actor, commit=man["git_commit"])
+    ledger.submitting(attempt)
+    try:
+        call_id = backend.spawn_check(man["gpu"], spec)
+    except Exception as exc:  # pylint: disable=broad-except
+        ledger.submit_failed(attempt, f"{type(exc).__name__}: {exc}", definitely_not_submitted=False)
+        raise M.PlanError(f"smoke check could not be submitted: {exc}") from exc
+    ledger.submitted(attempt, call_id)
+    t0 = clock()
+    while True:
+        state, detail = backend.poll(call_id)
+        if state != "running":
+            break
+        if clock() - t0 > wait_s:
+            backend.cancel(call_id)
+            ledger.settle(attempt, "cancelled", f"no result within {wait_s:.0f}s: cancelled to stop a start-up loop")
+            raise M.PlanError(f"smoke check produced no result within {wait_s:.0f}s and was cancelled. The worker "
+                              "image probably fails during container start-up (Modal: 'Failed (runtime "
+                              "initialization)'). No batch was submitted.")
+        sleep(poll_s)
+    if state == "done" and (detail or {}).get("ok"):
+        ledger.invocation(attempt, "check", float(detail.get("total_s") or CHECK_TIMEOUT_S), "completed")
+        ledger.settle(attempt, "completed")
+        return {"status": "passed", **detail}
+    ledger.settle(attempt, "failed" if state != "cancelled" else "cancelled", str(detail)[:300])
+    raise M.PlanError(f"smoke check {state}: {str(detail)[:500]}. No batch was submitted.")
 
 
 def preflight(ledger: Ledger, commit: str) -> list:
@@ -367,7 +420,7 @@ def _emit(args, text):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["plan", "verify", "resources", "init", "restore-ledger",
-                                        "acknowledge-results-loss", "preflight", "execute", "reconcile", "retrieve",
+                                        "acknowledge-results-loss", "preflight", "smoke", "execute", "reconcile", "retrieve",
                                         "cancel", "billing", "ledger"])
     ap.add_argument("--campaign", default="pilot")
     ap.add_argument("--stage", default="calibration")
@@ -439,6 +492,11 @@ def main(argv=None):
                      f"```json\n{json.dumps(res, indent=1)[:6000]}\n```\n")
             _emit(a, md_ledger(ledger.summary()))
             code = 0 if not res["ambiguous"] and not res["refused"] else 3
+        elif a.command == "smoke":
+            c = M.campaign_for(man.get("inputs") or {})
+            res = smoke(man, c, ledger, backend, a.run_id, a.actor)
+            _emit(a, "### Image smoke check\n\n```json\n" + json.dumps(res, indent=1, default=str) + "\n```\n")
+            code = 0
         elif a.command == "preflight":
             ev = reconcile(ledger, backend, campaign, None, a.actor)
             bad = preflight(ledger, man["git_commit"])

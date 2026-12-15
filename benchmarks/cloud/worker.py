@@ -10,6 +10,8 @@ WORKER_TIMEOUT_S = 1800          # hard per-invocation limit; manifests with a l
 WORKER_RETRIES = 1               # provider-side retries; reserved for in every estimate
 MAX_CONTAINERS = 2               # per function: at most 2 concurrent GPU containers per type
 GPU_FUNCTIONS = {"L4": "worker_l4", "T4": "worker_t4", "A10G": "worker_a10g"}
+CHECK_FUNCTIONS = {"L4": "check_l4", "T4": "check_t4", "A10G": "check_a10g"}
+CHECK_TIMEOUT_S = 600            # smoke-check function timeout (no retries)
 APP_NAME = "gg-mlip-bench"
 VOL_MODELS, VOL_RESULTS = "gg-mlip-bench-models", "gg-mlip-bench-results"
 MODELS_DIR, RESULTS_DIR = "/models", "/results"
@@ -50,3 +52,24 @@ def run_invocation(payload: dict, results_root: str, models_dir: str, commit_fn,
                status="completed" if all(x["status"] == "ok" for x in out) else "partial")
     write_marker()
     return {"invocation": inv, "runtime_s": rec["runtime_s"], "results": out}
+
+
+def smoke_check(spec: dict, models_dir: str, commit: str) -> dict:
+    """Imports gg + MACE, reports torch/CUDA, loads the checkpoint (pinned SHA-256) and computes one energy on the
+    formate/Cu(111) start structure. Raises on any failure."""
+    import platform  # pylint: disable=import-outside-toplevel
+    t0 = time.time()
+    import gg  # noqa: F401  pylint: disable=import-outside-toplevel,unused-import
+    _ = gg.__name__
+    import torch  # pylint: disable=import-outside-toplevel
+    from benchmarks.mlip import calculators as C  # pylint: disable=import-outside-toplevel
+    from benchmarks.mlip.systems import SYSTEMS  # pylint: disable=import-outside-toplevel
+    calc, prov = C.build({**spec, "cache_dir": models_dir})
+    atoms = SYSTEMS["o-cu111"].build(0)
+    atoms.calc = calc
+    t1 = time.time()
+    e = float(atoms.get_potential_energy())
+    return {"ok": True, "commit": commit, "python": platform.python_version(), "torch": torch.__version__,
+            "cuda": torch.cuda.is_available(), "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+            "checkpoint_sha256": prov.get("checkpoint_sha256"), "energy": e, "first_energy_s": time.time() - t1,
+            "total_s": time.time() - t0}
