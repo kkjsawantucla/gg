@@ -1,7 +1,8 @@
 """``gg`` command line interface.
 
 Every command is a thin wrapper over the Python API (``gg.validate``, ``gg.prepare``,
-``gg.preview``, ``gg.gcbh``, ``gg.archive``, ``gg.phase_diag``); nothing here implements
+``gg.preview``, ``gg.gcbh``, ``gg.archive``, ``gg.phase_diag``; grammar / explore / network commands
+in :mod:`gg.cli_network`); nothing here implements
 functionality of its own. Everything runs offline.
 
 Exit codes: 0 success, 1 invalid input (configuration errors, missing files, nothing to do),
@@ -29,6 +30,13 @@ examples:
   gg status                              # progress of the run in the current directory
   gg export -o minima.extxyz --lowest 10
   gg report -o report.html
+  gg grammar validate grammar.yaml       # rule libraries + composites
+  gg grammar preview grammar.yaml --structure slab.extxyz --count 3
+  gg explore explore.yaml                # bounded exploration into a network database
+  gg explore resume explore.yaml
+  gg network info configurations.sqlite
+  gg network states configurations.sqlite --lowest 10 --mu '{O: -4.9}'
+  gg network export configurations.sqlite -o network.graphml
 """
 
 
@@ -689,6 +697,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("report", cmd_report, "Markdown or HTML summary of a run")
     sp.add_argument("directory", nargs="?", default=".")
     sp.add_argument("-o", "--output", default="report.md")
+
+    from gg.cli_network import register  # pylint: disable=import-outside-toplevel
+
+    register(add, jsonflag)
     return p
 
 

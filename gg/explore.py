@@ -155,6 +155,8 @@ class Explorer:
         return e
 
     def _push(self, sid: int, depth: int):
+        if self.net.db.execute("SELECT 1 FROM frontier WHERE run=? AND structure=?", (self.run_id, sid)).fetchone():
+            return
         if depth > self.max_depth:
             self._truncate("max_depth")
             return
@@ -320,20 +322,25 @@ class Explorer:
                     cost={"force_evaluations": nfe, "cache_hit": cached}, n_force_calls=nfe, **info)
                 if cached and energy is not None:
                     self.net.db.execute("UPDATE events SET energy=? WHERE id=?", (energy, rec["event"]))
-                new_sid = rec["product"] if self.evaluator is not None else rec["candidate"]
-                new_flag = rec["product_new"] if self.evaluator is not None else rec["candidate_new"]
+                if self.evaluator is not None:
+                    new_sid = rec["product"]
+                    # a product equivalent to its own (just added) candidate is new as well
+                    new_flag = rec["product_new"] or (new_sid == rec["candidate"] and rec["candidate_new"])
+                else:
+                    new_sid, new_flag = rec["candidate"], rec["candidate_new"]
                 if new_sid is None:
                     continue
+                self.report.new_states += int(bool(new_flag))
+                self.report.duplicates += int(not new_flag)
+                final = product if product is not None else cand
+                if not self._allowed(final):
+                    self.report.filtered += 1
+                    continue
                 if new_flag:
-                    self.report.new_states += 1
-                    final = product if product is not None else cand
-                    if self._allowed(final):
-                        self._check_target(new_sid, final)
-                        self._push(new_sid, depth + 1)
-                    else:
-                        self.report.filtered += 1
-                else:
-                    self.report.duplicates += 1
+                    self._check_target(new_sid, final)
+                # known states (e.g. found by GCBH in the same network) are expanded too; the
+                # frontier insert is idempotent, so a state enters each run's frontier once
+                self._push(new_sid, depth + 1)
         self.net.frontier_set(self.run_id, sid, "expanded")
         self.report.expanded += 1
 
