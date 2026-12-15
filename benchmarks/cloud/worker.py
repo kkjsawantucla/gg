@@ -14,7 +14,9 @@ CHECK_FUNCTIONS = {"L4": "check_l4", "T4": "check_t4", "A10G": "check_a10g"}
 CHECK_TIMEOUT_S = 600            # smoke-check function timeout (no retries)
 APP_NAME = "gg-mlip-bench"
 VOL_MODELS, VOL_RESULTS = "gg-mlip-bench-models", "gg-mlip-bench-results"
-MODELS_DIR, RESULTS_DIR = "/models", "/results"
+# Volume mount points. They must not exist in the image: Modal refuses to mount a Volume on a non-empty path
+# ("cannot mount volume on non-empty path"), so no image-level setting may point into them (see modal_app.py).
+MODELS_DIR, RESULTS_DIR = "/vol/models", "/vol/results"
 
 
 def run_invocation(payload: dict, results_root: str, models_dir: str, commit_fn, expected_commit: str,
