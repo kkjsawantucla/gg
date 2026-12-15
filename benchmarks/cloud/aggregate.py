@@ -74,6 +74,9 @@ def placement_metrics(out_root, results):
             "desorbed": success_rate(sum(bool(x.get("desorbed")) for x in conv), len(conv)),
             "mode_changed": success_rate(sum(bool(x.get("mode_changed")) for x in conv), len(conv)),
             "connectivity_preserved": success_rate(sum(bool(x.get("connectivity_preserved")) for x in conv), len(conv)),
+            "diagnostic_flags": pd.Series([f for x in rs for f in (x.get("diagnostic_flags") or [])]).value_counts().to_dict(),
+            "numerical_failures": int(sum(x["status"] in ("numerical_failure", "exploded") for x in rs)),
+            "cost_per_unique_minimum_s": (sum(x.get("seconds") or 0.0 for x in rs) / n_unique) if n_unique else None,
             "unique_minima": n_unique, "force_evals_total": int(evals),
             "force_evals_per_unique_minimum": evals / n_unique if n_unique else None,
             "generation": {"cold_first_s": med("cold_first_s"), "cached_first_s": med("cached_first_s"),
@@ -162,6 +165,8 @@ def aggregate(out_root: str, jobs: list, campaign: dict) -> dict:
         from benchmarks.cloud.budget import Ledger  # pylint: disable=import-outside-toplevel
         cost = Ledger(ledger_path).summary()
     summary = {"campaign": campaign["campaign"], "n_jobs": len(jobs), "n_completed": sum(r.get("status") == "ok" for r in results),
+               "search_by_ensemble": search_by_ensemble(results, campaign),
+               "placement_sampler_energy_distributions": sampler_energy_distributions(prow),
                "n_failed": len(failed), "placement": pmet, "search": smet, "search_unavailable": sun,
                "descriptor": dmet, "descriptor_unavailable": dun, "sampling": sampling, "throughput": throughput,
                "descriptor_overhead_s": {k: float(np.median(v)) for k, v in overhead.items()}, "cost": cost,
@@ -180,3 +185,90 @@ def aggregate(out_root: str, jobs: list, campaign: dict) -> dict:
 
 def find_campaign_dirs(root):
     return sorted(os.path.dirname(p) for p in glob.glob(os.path.join(root, "*", "metrics.json")))
+
+
+BASELINE = {"fixed": "conventional_bh", "grand_canonical": "random_gcbh"}
+
+
+def search_by_ensemble(results, campaign) -> dict:
+    """Paired comparison per ensemble over **complete blocks only** (same system and seed, every method of the
+    ensemble finished). Fixed-composition and grand-canonical results are never compared with each other.
+    Paired differences are against the ensemble's baseline (conventional BH / random insertion-deletion GCBH)."""
+    from scipy.stats import wilcoxon  # pylint: disable=import-outside-toplevel
+    from benchmarks.mlip.global_search import METHODS  # pylint: disable=import-outside-toplevel
+    wanted = (campaign.get("search") or {}).get("methods", [])
+    runs = defaultdict(dict)
+    for r in results:
+        if r.get("status") != "ok" or r["job"]["kind"] != "search":
+            continue
+        s = r["search"]
+        if s.get("status") != "ok":
+            continue
+        runs[(r["job"]["system"], s["ensemble"], r["job"]["seed"])][s["method"]] = s
+    out = {}
+    for ens in ("fixed", "grand_canonical"):
+        methods = [m for m in wanted if METHODS.get(m, {}).get("ensemble") == ens and METHODS[m]["available"]]
+        if not methods:
+            continue
+        blocks = {k: v for k, v in runs.items() if k[1] == ens}
+        complete = {k: v for k, v in blocks.items() if all(m in v for m in methods)}
+        res = {"methods": {}, "n_blocks": len(blocks), "n_complete_blocks": len(complete),
+               "incomplete_blocks_excluded": sorted(f"{k[0]}/seed{k[2]}" for k in blocks if k not in complete),
+               "baseline": BASELINE[ens] if BASELINE[ens] in methods else None, "paired": {}}
+        for m in methods:
+            for sysname in sorted({k[0] for k in complete}):
+                rs = [v[m] for k, v in sorted(complete.items()) if k[0] == sysname]
+                cats = defaultdict(int)
+                for x in rs:
+                    for c, n in (x.get("model_calls_by_category") or {}).items():
+                        cats[c] += n
+                res["methods"][f"{sysname}/{m}"] = {
+                    "n_seeds": len(rs), "budget": rs[0]["budget"],
+                    "best_omega": bootstrap_median_ci([x["best_omega"] for x in rs]),
+                    "best_omega_valid": bootstrap_median_ci([x["best_omega_valid"] for x in rs]),
+                    "unique_minima": bootstrap_median_ci([x["unique_minima"] for x in rs]),
+                    "force_evals": bootstrap_median_ci([x["force_evals"] for x in rs]),
+                    "overshoot_max": max(x.get("overshoot", 0) for x in rs),
+                    "model_calls_by_category": dict(cats),
+                    "diagnostic_flags": {f: sum((x.get("diagnostic_flags") or {}).get(f, 0) for x in rs)
+                                         for f in sorted({f for x in rs for f in (x.get("diagnostic_flags") or {})})}}
+        base = res["baseline"]
+        if base:
+            for m in methods:
+                if m == base:
+                    continue
+                for sysname in sorted({k[0] for k in complete}):
+                    pairs = [(v[m]["best_omega_valid"], v[base]["best_omega_valid"]) for k, v in sorted(complete.items())
+                             if k[0] == sysname and v[m]["best_omega_valid"] is not None
+                             and v[base]["best_omega_valid"] is not None]
+                    d = [a - b for a, b in pairs]
+                    entry = {"n_pairs": len(d), "median_difference": bootstrap_median_ci(d),
+                             "note": "negative = lower (better) Omega than the baseline at the same force-evaluation budget"}
+                    if len(d) >= 6 and any(x != 0 for x in d):
+                        entry["wilcoxon_p"] = float(wilcoxon(d).pvalue)
+                    else:
+                        entry["wilcoxon_p"] = None
+                        entry["test_note"] = "fewer than 6 paired blocks: no significance test reported"
+                    res["paired"][f"{sysname}/{m}-vs-{base}"] = entry
+        out[ens] = res
+    return out
+
+
+def sampler_energy_distributions(rows) -> dict:
+    """Downstream effect of the proposal distribution, separate from sampling efficiency: relaxed-Omega
+    distributions of the uniform and DFS placement samplers (two-sample Kolmogorov-Smirnov), per system."""
+    from scipy.stats import ks_2samp  # pylint: disable=import-outside-toplevel
+    out = {}
+    by = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        if r.get("status") == "converged" and r.get("omega") is not None:
+            by[r["system"]][r["method"]].append(r["omega"])
+    for sysname, d in by.items():
+        if d.get("uniform") and d.get("dfs"):
+            t = ks_2samp(d["uniform"], d["dfs"])
+            out[sysname] = {"n_uniform": len(d["uniform"]), "n_dfs": len(d["dfs"]), "ks_statistic": float(t.statistic),
+                            "ks_p": float(t.pvalue), "median_uniform": float(np.median(d["uniform"])),
+                            "median_dfs": float(np.median(d["dfs"])),
+                            "interpretation": "a large p-value means no difference was detected at this sample size; "
+                                              "it is not evidence that the distributions are identical"}
+    return out

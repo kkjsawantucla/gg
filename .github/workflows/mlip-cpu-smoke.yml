@@ -1,0 +1,81 @@
+# B. Stage 0: pretrained MACE compatibility test on a standard GitHub-hosted CPU runner. Manual only.
+# No Modal credentials, no environment secrets. The checkpoint is downloaded from its upstream release URL, verified
+# against the SHA-256 pinned in benchmarks/mlip/calculators.py, and never uploaded or cached in GitHub (several
+# MACE checkpoints are under the Academic Software License, which does not permit redistribution).
+name: "Bench 0: MACE CPU compatibility"
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Pretrained model
+        type: choice
+        options: [mace-mp-0-small, mace-omat-0-small, mace-mh-1]
+        default: mace-mp-0-small
+      head:
+        description: Head (MACE-MH-1 only; 'none' for single-head models)
+        type: choice
+        options: [none, oc20_usemppbe, omat_pbe, mp_pbe_refit_add, matpes_r2scan, omol, spice_wB97M]
+        default: none
+      precision:
+        type: choice
+        options: [float64, float32]
+        default: float64
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mlip-cpu-smoke
+  cancel-in-progress: false
+
+jobs:
+  compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Validate inputs (allowlists)
+        id: in
+        env:
+          INPUT_MODEL: ${{ inputs.model }}
+          INPUT_HEAD: ${{ inputs.head }}
+          INPUT_PRECISION: ${{ inputs.precision }}
+        run: python -m benchmarks.cloud.gha inputs cpu
+      - name: Install pinned MACE environment (CPU; same pins as the Modal worker image)
+        timeout-minutes: 20
+        run: |
+          pip install -r benchmarks/requirements/mace.txt
+          pip install --no-deps -e .
+      - name: Compatibility test
+        timeout-minutes: 30
+        env:
+          MODEL: ${{ steps.in.outputs.model }}
+          HEAD: ${{ steps.in.outputs.head }}
+          PRECISION: ${{ steps.in.outputs.precision }}
+        run: |
+          export XDG_CACHE_HOME="$RUNNER_TEMP/mace-cache"
+          args=(--model "$MODEL" --dtype "$PRECISION" --threads 4 --out "$RUNNER_TEMP/compat/result.json")
+          if [ "$HEAD" != "none" ]; then args+=(--head "$HEAD"); fi
+          set +e
+          python -m benchmarks.mlip.mace_compat "${args[@]}"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/compat/result.md" >> "$GITHUB_STEP_SUMMARY"
+          lscpu | grep -E "Model name|^CPU\(s\)" >> "$RUNNER_TEMP/compat/hardware.txt" || true
+          exit $code
+      - name: Check artifacts for credentials and checkpoints
+        if: always()
+        run: python -m benchmarks.cloud.gha scan "$RUNNER_TEMP/compat"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: mace-cpu-compat-${{ github.run_id }}
+          path: ${{ runner.temp }}/compat/
+          retention-days: 90
+          if-no-files-found: warn

@@ -1,0 +1,78 @@
+"""Modal application of the gg MLIP benchmarks (deployed into the dedicated ``gg-research`` Modal environment).
+
+Deployed only by the protected execution workflow, from the exact commit of the authorized manifest::
+
+    GG_COMMIT=<sha> modal deploy --env gg-research benchmarks/cloud/modal_app.py
+
+Deploying creates *no* running containers (``min_containers=0``, no schedule): an idle deployment costs nothing.
+Work is started only by :mod:`benchmarks.cloud.orchestrate` after durable ledger admission.
+
+Resources (this app's own; nothing else in the workspace is read or modified):
+
+* app ``gg-mlip-bench``; functions ``worker_l4``, ``worker_t4``, ``worker_a10g`` (one per allowed GPU type)
+* volumes ``gg-mlip-bench-models`` (checkpoint cache) and ``gg-mlip-bench-results`` (results, worker markers,
+  ledger snapshots)
+* no Modal secrets are attached: workers hold no credentials
+
+Every invocation, including each provider-side retry, writes an invocation marker (see
+:func:`benchmarks.cloud.worker.run_invocation`). The worker refuses a batch planned for another commit.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+import modal
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from benchmarks.cloud.worker import (APP_NAME, MAX_CONTAINERS, MODELS_DIR, RESULTS_DIR, VOL_MODELS,  # noqa: E402
+                                     VOL_RESULTS, WORKER_RETRIES, WORKER_TIMEOUT_S, run_invocation)
+
+COMMIT = os.environ.get("GG_COMMIT", "")
+if modal.is_local() and not COMMIT:
+    raise RuntimeError("set GG_COMMIT to the commit being deployed")
+
+image = (modal.Image.debian_slim(python_version="3.13")
+         .pip_install_from_requirements(os.path.join(REPO, "benchmarks", "requirements", "modal-worker.txt"))
+         .env({"PYTHONPATH": "/root/src", "OMP_NUM_THREADS": "2", "GG_COMMIT": COMMIT,
+               "GG_LEGACY_EXPORT": "/root/gg-legacy", "XDG_CACHE_HOME": MODELS_DIR})
+         .add_local_dir(os.path.join(REPO, "gg"), "/root/src/gg", ignore=["**/__pycache__"])
+         .add_local_dir(os.path.join(REPO, "benchmarks"), "/root/src/benchmarks",
+                        ignore=["results/**", "**/__pycache__"]))
+if modal.is_local():
+    from benchmarks.mlip.placement import legacy_export  # pylint: disable=wrong-import-position
+    image = image.add_local_dir(legacy_export(), "/root/gg-legacy")  # fails loudly without git history
+
+app = modal.App(APP_NAME, image=image)
+models = modal.Volume.from_name(VOL_MODELS, create_if_missing=True)
+results = modal.Volume.from_name(VOL_RESULTS, create_if_missing=True)
+COMMON = dict(cpu=2.0, memory=8192, timeout=WORKER_TIMEOUT_S, min_containers=0, max_containers=MAX_CONTAINERS,
+              retries=modal.Retries(max_retries=WORKER_RETRIES, initial_delay=10.0), scaledown_window=60,
+              volumes={MODELS_DIR: models, RESULTS_DIR: results})
+
+
+def _commit():
+    results.commit()
+    models.commit()
+
+
+def _work(payload):
+    return run_invocation(payload, RESULTS_DIR, MODELS_DIR, _commit, os.environ.get("GG_COMMIT", ""))
+
+
+@app.function(gpu="L4", **COMMON)
+def worker_l4(payload: dict) -> dict:
+    return _work(payload)
+
+
+@app.function(gpu="T4", **COMMON)
+def worker_t4(payload: dict) -> dict:
+    return _work(payload)
+
+
+@app.function(gpu="A10G", **COMMON)
+def worker_a10g(payload: dict) -> dict:
+    return _work(payload)

@@ -209,9 +209,45 @@ def report(out, summary, campaign):
                 L.append(f"| {case} | {mode} | {m['support']} | {m['n_samples']} | {m['coverage']:.3f} | "
                          f"{m['entropy']:.3f} / {m['entropy_max']:.3f} | {m['tv']:.3f} | {m['tv_noise_floor_95']:.3f} | "
                          f"{m['kl']:.3f} | {_fmt(m.get('chi2_p'))} | {m['seconds_per_sample']:.4f} | {m['nodes_per_sample']:.1f} |")
-        L += ["", "A TV below the noise floor is indistinguishable from an exact uniform sampler at this sample size. "
-              "These are proposal distributions of an optimization heuristic; no detailed-balance claim is made.", ""]
-    for title, key, unk in (("Global optimization (matched force-evaluation budgets)", "search", "search_unavailable"),
+        L += ["", "Interpretation: a TV above the 95 % noise floor (or chi2 p < 0.05) is evidence of bias. A TV *below* the "
+              "noise floor or a non-significant chi2 test only means that no bias was detected at this sample size; it "
+              "is not proof of exact uniformity (the detectable bias shrinks with ~1/sqrt(samples)). Sampling "
+              "efficiency (s/sample, nodes/sample) is reported separately from the downstream effect on relaxed "
+              "energies below. These are proposal distributions of an optimization heuristic; no detailed-balance "
+              "claim is made.", ""]
+    if summary.get("placement_sampler_energy_distributions"):
+        L += ["### Downstream relaxed-energy distributions: uniform vs DFS samplers", "",
+              "| system | n uniform | n DFS | median Omega uniform | median Omega DFS | KS statistic | KS p |",
+              "|---|---|---|---|---|---|---|"]
+        for k, v in summary["placement_sampler_energy_distributions"].items():
+            L.append(f"| {k} | {v['n_uniform']} | {v['n_dfs']} | {_fmt(v['median_uniform'])} | {_fmt(v['median_dfs'])} | "
+                     f"{_fmt(v['ks_statistic'])} | {_fmt(v['ks_p'])} |")
+        L += ["", "A large KS p-value means no difference was detected, not that the distributions are equal.", ""]
+    for ens, title in (("fixed", "Fixed-composition global optimization"),
+                       ("grand_canonical", "Grand-canonical (variable-composition) search")):
+        b = (summary.get("search_by_ensemble") or {}).get(ens)
+        if not b:
+            continue
+        L += [f"## {title}: paired, matched force-evaluation budgets", "",
+              f"Complete blocks (same system, seed, start structure, checkpoint, relaxation settings and budget; every "
+              f"method finished): **{b['n_complete_blocks']}** of {b['n_blocks']}. Incomplete blocks are excluded from "
+              f"every comparison: {b['incomplete_blocks_excluded'] or 'none'}. Budgets are strict (the model is never "
+              f"run past the budget); minima are converged (optimizer verdict and stored fmax). This ensemble is never "
+              f"ranked against the other one.", "",
+              "| system/method | seeds | best Omega | best valid Omega | unique converged minima | force evals | max overshoot | "
+              "flags |", "|---|---|---|---|---|---|---|---|"]
+        for k, v in b["methods"].items():
+            L.append(f"| {k} | {v['n_seeds']} | {_ci(v['best_omega'])} | {_ci(v['best_omega_valid'])} | "
+                     f"{_ci(v['unique_minima'], 1)} | {_ci(v['force_evals'], 0)} | {v['overshoot_max']} | "
+                     f"{json.dumps(v['diagnostic_flags'])} |")
+        if b["paired"]:
+            L += ["", f"Paired differences against `{b['baseline']}` (best valid Omega, method - baseline):", "",
+                  "| comparison | pairs | median difference [95 % CI] | Wilcoxon p |", "|---|---|---|---|"]
+            for k, v in b["paired"].items():
+                L.append(f"| {k} | {v['n_pairs']} | {_ci(v['median_difference'])} | {_fmt(v.get('wilcoxon_p'))} |")
+        L.append("")
+    for title, key, unk in (("All search trajectories (per method, unpaired, both ensembles; see the paired sections "
+                             "above for comparisons)", "search", "search_unavailable"),
                             ("Descriptor-guided ablation", "descriptor", "descriptor_unavailable")):
         if summary[key] or summary.get(unk):
             L += [f"## {title}", "",

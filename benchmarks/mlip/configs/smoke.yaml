@@ -2,6 +2,10 @@
 # EMT is a software-test potential: it is NOT a validated model of O/H/C chemistry on Cu. Smoke results test the
 # pipeline and give qualitative algorithm behaviour only.
 campaign: smoke
+cap_usd: 0.0
+stages:
+  calibration: {max_usd: 0.0, kinds: [calibration], requires_measured_throughput: false, min_seeds: 1}
+  search: {max_usd: 0.0, kinds: [search], requires_measured_throughput: false, min_seeds: 1}
 calculator: {model: emt}
 relax: {fmax: 0.1, steps: 150, optimizer: bfgs}
 seeds: [0, 1]
@@ -14,7 +18,7 @@ sampling:
   n_samples: 300
 search:
   systems: [o-cu111]
-  methods: [conventional_bh, legacy_gcbh, grammar_gcbh, grammar_ucb, grammar_thompson, stochastic_walk,
+  methods: [conventional_bh, graph_fixed, random_gcbh, legacy_gcbh, grammar_gcbh, grammar_ucb, grammar_thompson, stochastic_walk,
             network_explore, population, descriptor_novelty, mlip_local_descriptor, activation_memory]
   budget: 150
 descriptor:

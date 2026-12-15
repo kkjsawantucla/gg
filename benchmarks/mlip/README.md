@@ -14,43 +14,64 @@ Running gg with MACE is a means to that, not the goal.
 |---|---|
 | Framework, offline tests, CI smoke campaign | **implemented, verified** (EMT, CPU) |
 | Sampling-bias result (DFS vs uniform, CO3 tridentate) | **verified**: geometry only, no calculator involved |
-| EMT smoke results (`benchmarks/results/mlip_smoke/`) | **verified pipeline output**. EMT is not a valid model for these chemistries, so the numbers are not physical results |
-| MACE calculators | **implemented, not executed here**: `torch` and `mace-torch` are not installed in the development container. The checkpoint was not downloaded and no MLIP smoke test was run |
-| Modal runner | **implemented and tested with a mocked Modal**. No paid job was ever submitted |
-| $5 pilot | **planned** (dry-run manifests committed). It needs your explicit authorization |
-| Research campaign | **proposed only**. It is never run automatically |
+| EMT smoke results (`benchmarks/results/mlip_smoke/`) | **verified pipeline output**. EMT is not a valid model for these chemistries |
+| MACE on CPU (MP-0 small, OMAT-0 small, MH-1 `oc20_usemppbe`) | **verified** in the development container: checkpoints downloaded from upstream, SHA-256 pinned, energy/forces/finite differences/relaxation/descriptors pass (`benchmarks/results/mace_compat/`). Not yet run on a GitHub runner |
+| Durable ledger, manifests, orchestration | **implemented, tested offline** (in-memory/file stores, mocked Modal). The Modal Dict store and Modal SDK calls are **not** exercised against Modal |
+| GitHub workflows | **written, linted** (actionlint + shellcheck, zizmor). Not yet run on GitHub |
+| $5 pilot | **planned**; nothing paid was ever submitted. Procedure: `benchmarks/cloud/OPERATIONS.md` |
+| Research campaign | **proposed only**, cap $0 |
 
 ## Layout
 
 ```
 benchmarks/mlip/   calculators.py  systems.py  relaxation.py  placement.py  legacy_worker.py  sampling.py
                    global_search.py  descriptor_search.py  metrics.py  reporting.py  run.py  configs/{smoke,pilot,research}.yaml
-benchmarks/cloud/  modal_runner.py  budget.py  manifest.py  aggregate.py
-tests/test_mlip_benchmarks.py
+                   diagnostics.py  mace_compat.py
+benchmarks/cloud/  budget.py (estimates + durable ledger)  ledger_store.py  manifest.py  orchestrate.py
+                   modal_app.py  worker.py  gha.py  aggregate.py  modal_runner.py (deprecated shim)  OPERATIONS.md
+benchmarks/requirements/  offline.txt  orchestrator.txt  mace.txt  modal-worker.txt
+tests/test_mlip_benchmarks.py  tests/test_bench_cloud.py
 ```
 
 ## Calculators (`calculators.py`)
 
 | name | `mace_mp(model=)` | license (per mace-torch 0.3.17) | notes |
 |---|---|---|---|
-| `mace-mp-0-small` | `small` | MIT | MPtrj bulk training |
-| `mace-omat-0-small` | `small-omat-0` | ASL (academic) | OMat24 |
-| `mace-mh-1` | `mh-1` | see ACEsuit/mace-foundations | multi-head. **`head` must be given** |
+| `mace-mp-0-small` | `small` | MIT (redistributable) | MPtrj bulk training; sha256 `2ddb079c…` |
+| `mace-omat-0-small` | `small-omat-0` | ASL (academic, no redistribution) | OMat24; sha256 `0abfde07…` |
+| `mace-mh-1` | `mh-1` | ASL (mace-foundations model table) | multi-head, **`head` must be given**; sha256 `a522eb7f…` |
 | `emt`, `lj` | | | offline test potentials |
 | `generic` | `factory: "module:callable"` | | any ASE calculator |
 
-Identifiers and URLs come from `mace/calculators/foundations_models.py` in mace-torch 0.3.17 (read from the wheel
-source). MACE-MH-1 head names are stored inside the checkpoint and cannot be checked offline. If you give
-mace-torch an unknown head, it silently falls back to the last head. `build()` instead compares the head with
-`calc.available_heads` and raises on a mismatch. Before the pilot, run
-`python -m benchmarks.mlip.run --list-heads mace-mh-1`, which prints the real heads, and fix `head:` in
-`configs/pilot.yaml` / `research.yaml`. The configured value `omat_pbe` is **unverified**.
+Identifiers and URLs come from `mace/calculators/foundations_models.py` in mace-torch 0.3.17 and were confirmed by
+downloading each checkpoint (`python -m benchmarks.mlip.mace_compat`). MACE-MH-1 heads, read from the checkpoint:
+`matpes_r2scan, mp_pbe_refit_add, spice_wB97M, oc20_usemppbe, omol, omat_pbe`. `oc20_usemppbe` is the head
+whose training data (OC20: adsorbates on surfaces) covers OH/formate on Cu, so it is the configured MH-1 head;
+`omat_pbe` (bulk) was the previous, unverified choice. Its accuracy for these adsorbates is not validated here. mace-torch silently falls back to the last head on an unknown name; `build()` raises.
+Checkpoints are verified against the pinned SHA-256 before use.
+
+**Compatibility finding.** mace-torch 0.3.17 compares `atoms.info` with `!=` in `check_state`; gg structures carry
+array-valued `info` entries, so every MACE call on a gg-generated structure raised `ValueError`. `CountingCalculator`
+now passes only scalar `info` entries to the model.
+
+**Scientific appropriateness.** MP-0 and OMAT-0 are trained on bulk crystals: adequate for pipeline and throughput
+calibration, not for quantitative adsorption energies. MH-1 with the OC20 head is the first candidate for the
+chemistry; none is validated against DFT here.
 
 Options: `device: cpu|cuda`, `dtype: float32|float64`, `threads`, `cache_dir`. `cache_dir` sets `XDG_CACHE_HOME`,
 which is where mace-torch caches checkpoints, and is a Modal Volume in the cloud. Provenance records the
 checkpoint path, its SHA-256, the URL, license, heads and the mace/torch/CUDA versions. A model is loaded once per
-process. `CountingCalculator` counts every actual calculator execution, so force-evaluation budgets are exact rather
-than inferred from optimizer steps. `mlip_descriptor()` returns frozen MACE invariant features (inference only).
+process.
+
+**Force-evaluation accounting (audited).** `CountingCalculator` instruments the inner model's `calculate`, so it
+counts *model executions*, not ASE property requests: a property served from the model's cache is not counted, a
+separate stress pass is (`extra_passes`). Counts are split by category (`initial`, `proposal`, `relaxation`, ...),
+plus `failed` (exception or non-finite output) and `repeat_geometry` (an identical geometry evaluated again). Search
+trajectories additionally attribute executions to the initial relaxation and to accepted, rejected and failed
+steps. A strict `limit` raises `ForceBudgetExhausted` *before* a model execution beyond the budget, so searches
+never overshoot (`overshoot` is reported and tested to be 0); the unfinished relaxation is discarded. Descriptor
+extraction (`mlip_descriptor`) is a separate model pass counted in `DESCRIPTOR_CALLS`, outside the budget.
+Reference energies for chemical potentials use a separate calculator instance and are not part of search budgets.
 
 ## Benchmark systems (`systems.py`)
 
@@ -125,34 +146,38 @@ Verified result (smoke, 300 samples, 18 reduced CO3-tridentate assignments on Cu
 | uniform | 0.079 | 0.122 | 0.84 | 6.9 ms (387 nodes) |
 | randomized DFS | 0.278 | 0.122 | <0.001 | 2.3 ms (31 nodes) |
 
-DFS is measurably biased and about 3× cheaper. Whether the bias changes downstream energy distributions has not
-been tested yet; that is a pilot/research item (compare `uniform` vs `dfs` rows of the placement table with an MLIP).
+DFS is measurably biased (TV above the noise floor, χ² p < 0.001) and about 3× cheaper per sample. For the uniform
+sampler, "no bias detected" at 300 samples is **not** proof of exact uniformity. Sampling efficiency and the
+downstream effect are reported separately: when a placement campaign includes both `uniform` and `dfs`, the report
+compares their relaxed-Ω distributions (two-sample KS; a large p means no difference detected, not equality).
 
 ## Global search (`global_search.py`) and descriptor ablation (`descriptor_search.py`)
 
-Every method gets the same start structure, calculator, relaxation settings, μ and budget. The budget counts actual
-calculator executions and includes the initial relaxation. Results are compared on a common grid at or below the
-budget.
+Two ensembles, never ranked against each other:
 
-| method | available | what it is |
+| method | ensemble | what it is |
 |---|---|---|
-| conventional_bh | yes | Gcbh + rattle of all free atoms; **fixed composition** |
-| grammar_gcbh / _ucb / _thompson | yes | the system's declarative transformations; heuristic / UCB / Thompson |
-| network_explore | yes | `gg.explore.Explorer`, grand-potential best-first |
-| population | yes | `gg.population`, 2 walkers, shared visited filter |
-| descriptor_novelty | yes | `novelty_eps` + sorted-distance descriptor |
-| legacy_gcbh | **no** | 0.8.0 run harness not ported; not substituted |
-| stochastic_walk | **no** | no separate walker in gg 0.9.0 |
-| mlip_local_descriptor, activation_memory | **no** | not implemented in gg 0.9.0 |
+| conventional_bh | fixed composition | Gcbh + rattle of all free atoms, no graph filter (baseline) |
+| graph_fixed / graph_fixed_ucb | fixed composition | composition-preserving graph moves: fragment re-placement (desorb+adsorb composite) + rattle |
+| random_gcbh | grand canonical | baseline: random geometric insertion / random deletion of a whole fragment + rattle, no graph filter |
+| grammar_gcbh / _ucb / _thompson | grand canonical | declarative adsorb/desorb/rattle; heuristic / UCB / Thompson |
+| network_explore, population, descriptor_novelty | grand canonical | as before |
+| legacy_gcbh, stochastic_walk, mlip_local_descriptor, activation_memory | — | **not available** in gg 0.9.0; listed, never substituted |
 
-* Unavailable methods appear in the report as "not run", with the reason.
-* For free single-element clusters the grammar set is two rattles, because `cluster_translate`/`cluster_rotate`
-  apply to supported clusters. On cu13/cu38, grammar GCBH therefore differs from conventional BH only in move sizes.
-* Every run reports two bests: best Ω over all converged minima, and best Ω over *physically valid* minima (one
-  connected bond graph).
-* Descriptor ablation arms are random, bandit, novelty and bandit+descriptor.
-* Every replicate has a fresh directory and network database, so no information leaks between replicates. A
-  cross-replicate persistent-memory arm is deliberately excluded from the paired comparison.
+* A **block** is one system and seed with an identical start structure, paired random streams, the same checkpoint,
+  relaxation settings and force-evaluation budget, for every method of the ensemble. Fixed-composition blocks on
+  adsorbate systems start from one fragment placed by the seeded rigid placer.
+* Planning keeps or drops whole blocks (whole seeds) to fit a budget and refuses if fewer than `min_seeds` fit.
+  Aggregation compares methods only over **complete** blocks and lists excluded ones; paired differences against the
+  ensemble baseline come with bootstrap CIs and, from 6 pairs, a Wilcoxon signed-rank p-value.
+* Budgets are strict (see accounting); only **converged** minima count (optimizer verdict, and the stored final fmax
+  when available).
+* **Physical diagnostics** (`diagnostics.py`, configurable per system via `System.diagnostics`): `converged`,
+  `unconverged`, `numerical_instability`, `fragment_dissociation`, `desorption`, `substrate_reconstruction`,
+  `questionable`. Reconstruction and dissociation tests are permutation invariant. Only classes in the system's
+  `invalid` policy (default: numerical instability) exclude a minimum from "best valid Ω"; dissociation, desorption
+  and reconstruction are reported, not discarded.
+* Descriptor ablation arms (random, bandit, novelty, bandit+descriptor) run in the grand-canonical ensemble.
 
 **Deduplication.**
 * Minima: same formula, |ΔE| ≤ 0.01 eV **and** sorted-distance descriptor distance ≤ 0.3 Å.
@@ -170,7 +195,8 @@ budget.
 python -m benchmarks.mlip.run --campaign smoke --device cpu       # ~25 s, EMT, writes benchmarks/results/mlip_smoke/
 python -m benchmarks.mlip.run --campaign smoke --list             # job ids and state
 python -m benchmarks.mlip.run --campaign smoke --aggregate        # re-merge + report, no compute
-python -m benchmarks.mlip.run --campaign pilot --device cpu       # local MLIP run (needs pip install -e '.[mlip]')
+python -m benchmarks.mlip.mace_compat --model mace-mp-0-small      # Stage 0 locally (pip install -r benchmarks/requirements/mace.txt)
+python -m benchmarks.cloud.orchestrate plan --campaign pilot --stage calibration --budget-usd 0.5   # offline plan
 ```
 
 * Jobs are content-hashed. Re-running skips completed jobs (`DONE` marker) and leaves failed ones alone unless you
@@ -180,47 +206,21 @@ python -m benchmarks.mlip.run --campaign pilot --device cpu       # local MLIP r
   `report.md`, `plots/` and, for cloud runs, `manifest_*.json`.
 * Large per-job artifacts are git-ignored.
 
-## The $5 pilot: how to authorize and run it
+## The $5 pilot
 
-Nothing below has been executed. The default budget is $0 and every paid path refuses without the steps below.
+Run entirely from GitHub Actions; see `benchmarks/cloud/OPERATIONS.md` for configuration, launch steps, the
+expenditure model and the security review.
 
-1. Install and log in: `pip install -e '.[mlip,cloud]'`, then `modal token new`.
-   * The app uses only its own names: app `gg-mlip-bench`, volumes `gg-mlip-bench-models` and
-     `gg-mlip-bench-results`.
-   * It never deploys, schedules or keeps containers warm: `min_containers=0`, `scaledown_window=60 s`,
-     `max_containers=4`, timeout 3600 s, at most 1 retry.
-2. Set a hard workspace spending limit in the Modal dashboard. The application-level ledger estimates spending but
-   **cannot guarantee an exact provider-side ceiling**: start-up time, billing granularity and price changes all
-   affect the real bill.
-3. Check the rates in `benchmarks/cloud/budget.py` (`DEFAULT_RATES`, approximate list prices) against
-   https://modal.com/pricing.
-4. Verify the MH-1 heads locally (`--list-heads mace-mh-1`) if you will use MH-1.
-5. Calibration dry run, then execution:
-   ```bash
-   modal run benchmarks/cloud/modal_runner.py --campaign pilot --stage calibration --max-budget-usd 5 --dry-run
-   modal run benchmarks/cloud/modal_runner.py --campaign pilot --stage calibration --max-budget-usd 5 --execute --confirm <hash>
-   ```
-   The committed `benchmarks/results/mlip_pilot/manifest_calibration.json` plans 4 jobs (2 CPU, 2 L4) in 2 batches:
-   * estimated **$0.31**;
-   * reserved **$0.61**, including one paid retry;
-   * based on deliberately pessimistic assumed throughput (0.5 s/eval CPU, 0.08 s/eval L4).
-6. Aggregate locally: `python -m benchmarks.cloud.modal_runner --campaign pilot --aggregate`. Results come back in
-   the call return values. Relaxed structures and networks stay in the `gg-mlip-bench-results` volume; fetch them
-   with `modal volume get`.
-7. Main stage, sized from the **measured** throughput (`metrics.json` → `throughput`, ×1.5 safety factor):
-   ```bash
-   modal run benchmarks/cloud/modal_runner.py --campaign pilot --stage main --max-budget-usd 5 --dry-run
-   modal run benchmarks/cloud/modal_runner.py --campaign pilot --stage main --max-budget-usd 5 --execute --confirm <hash>
-   ```
-   * The ledger subtracts calibration spending from the $5.
-   * Trailing batches (later seeds) are dropped until the plan fits.
-   * The committed pre-calibration `manifest_main.json` (assumed throughput) reserves $4.93 for 7 of 13 batches.
-     Real sizing happens after calibration.
-8. Cancel with `modal run benchmarks/cloud/modal_runner.py --campaign pilot --cancel`. Cancelled and failed batches
-   are charged conservatively, at the full reservation when the runtime is unknown. Enter provider-billed spend by
-   hand in `ledger.json` (`provider_billed_usd`); it is kept separate from estimates.
+| stage | objective | allocation | where |
+|---|---|---:|---|
+| 0 | MACE CPU compatibility | $0 Modal | `Bench 0` workflow (GitHub CPU runner) |
+| 1 | GPU compatibility + throughput calibration (formate & OH on Cu(111), 10 structures each) | $0.50 | Modal L4 |
+| 2 | Placement: legacy AddBi, rigid, flexible, random geometric; formate/Cu(111) + OH control | $2.00 | Modal, sized from measured throughput, ≥2 paired seeds |
+| 3 | Matched-budget search: conventional BH vs graph_fixed; random GCBH vs grammar GCBH (formate/Cu(111)) | $1.50 | Modal, sized from measured throughput, ≥2 paired seeds |
+| reserve | failures, retries, extra validation | $1.00 | campaign cap $5.00 |
 
-`--confirm` must equal the hash of the exact plan printed by the dry run. Any change to the plan changes the hash.
+Dry-run manifests: `benchmarks/results/mlip_pilot/` (calibration is executable as planned at its commit; stage 2/3
+files are **illustrative**, made with a hypothetical throughput, because real sizing requires the calibration).
 
 ## Known limitations
 
@@ -234,12 +234,11 @@ Nothing below has been executed. The default budget is $0 and every paid path re
 * Bulk Zn/Si references are unrelaxed.
 * Legacy GCBH, stochastic walking, MLIP local-descriptor proposals and activation memory are not available. The
   descriptor ablation uses existing structure descriptors only.
-* conventional_bh is fixed-composition. On variable-composition systems it cannot change coverage, so its Ω is not
-  directly comparable.
+* Fixed-composition and grand-canonical searches are separate comparisons (see above).
 * The smoke search budget (150 force evaluations, 2 seeds) is far too small for conclusions about efficiency.
 
 **Infrastructure**
 * Cost estimates use list rates and measured runtime.
 * Container start-up is a constant (90 s).
-* Remote structures are not downloaded automatically.
 * Population runs use one process per worker (one model load).
+* Rates are list-price approximations; image builds and idle scale-down are not modelled (see OPERATIONS.md).
