@@ -61,7 +61,7 @@ CHECKPOINT_VERSION = 2
 STATE_KEYS = (
     "energy", "fe", "fe_min", "no_impr_step", "nsteps", "mod_weights", "acc_hist",
     "temp", "opt_on", "n_failed", "failures", "n_traj", "n_lm", "seed", "n_archive", "n_struct",
-    "n_evals", "n_relax", "n_prefiltered", "policy_state", "n_restarts", "last_restart", "n_perturbed", "n_boosted",
+    "n_evals", "n_relax", "n_prefiltered", "policy_state", "n_restarts", "last_restart", "n_perturbed", "n_boosted", "net_state",
 )
 
 
@@ -154,6 +154,9 @@ DEFAULT_CONFIG = {
     # ``no_impr_step >= steps`` (opt-in, Phase B; the factor is a pure function of the
     # checkpointed ``no_impr_step``, so no extra state is needed to restart).
     "stagnation": None,  # e.g. {steps: 15, pool: 8, min_distance: 0.3, temp_boost: 1.0, rattle_scale: 1.0}
+    # shared configuration-space network (gg.network): None, a database path, or
+    # {database, run, walker, equivalence}. Recording never changes acceptance decisions.
+    "network": None,
     # declarative modifiers (see gg.config): a YAML file name or a mapping name -> spec;
     # ``selections`` are named atom selections usable by them (gg.selection)
     "modifiers": None,
@@ -322,6 +325,7 @@ class Gcbh(Dynamics):
             n_structures=self.c["n_struct"] if loaded else None,
         )
         self._sync_archive_counts()
+        self.network = self._open_network(self.c["network"])
 
         if loaded:
             self.logtxt(f'Starting a clean restart from {self.c["nsteps"]+1}')
@@ -342,10 +346,12 @@ class Gcbh(Dynamics):
 
         if isinstance(config, str) and not os.path.isabs(config) and not os.path.exists(config):
             config = os.path.join(getattr(self, "_config_dir", os.getcwd()), config)  # next to input.yaml
+        base_dir = os.path.dirname(os.path.abspath(config)) if isinstance(config, str) else \
+            getattr(self, "_config_dir", None)
         cfg = load_config(config)
         if "modifiers" not in cfg:
             cfg = {"modifiers": cfg}
-        for name, instance in build_modifiers(cfg, named=selections).items():
+        for name, instance in build_modifiers(cfg, named=selections, base_dir=base_dir).items():
             self.add_modifier(instance, name)
             self.logtxt(f"Added modifier '{name}' ({type(instance).__name__}) from configuration")
 
@@ -375,8 +381,66 @@ class Gcbh(Dynamics):
                 "last_restart": 0,  # nsteps of the last restart
                 "n_boosted": 0,  # temperature boosts applied by the stagnation trigger
                 "n_perturbed": 0,  # steps run with stagnation-scaled rattle (stagnation.rattle_scale)
+                "net_state": None,  # network state id of the walker's current structure
             }
         )
+
+    # ------------------------------------------------------------------ network recording
+    def _open_network(self, spec):
+        """Open the shared :class:`gg.network.Network` (``network`` config), or None."""
+        if not spec:
+            return None
+        from gg.graph import ConnectivityPolicy  # pylint: disable=import-outside-toplevel
+        from gg.network import Network  # pylint: disable=import-outside-toplevel
+
+        spec = {"database": spec} if isinstance(spec, str) else dict(spec)
+        self._net_run = str(spec.get("run", f"gcbh-{self.c['seed']}"))
+        self._net_walker = str(spec.get("walker", "0"))
+        policy = ConnectivityPolicy(self.c["max_bond_ratio"], self.c["max_bond"])
+        net = Network(spec["database"], policy=policy, equivalence=spec.get("equivalence"))
+        net.run_record(self._net_run, "gcbh", config={k: self.c[k] for k in ("seed", "max_bond", "max_bond_ratio",
+                                                                              "chemical_potential")})
+        return net
+
+    def _net_key(self, what) -> str:
+        return f"{self._net_run}:{self._net_walker}:{self.c['nsteps']}:{what}"
+
+    def _net_parent(self):
+        if self.c.get("net_state") is None:
+            self.c["net_state"], _, _ = self.network.add_structure(self.atoms, "minimum", self._net_run, self._net_walker)
+        return self.c["net_state"]
+
+    def _net_provenance(self, modifier_name) -> dict:
+        prov = getattr(self.structure_modifiers.get(modifier_name), "last_proposal", None) or {}
+        return {"rule": modifier_name, "rule_hash": prov.get("rule_hash"), "match": prov.get("match"),
+                "trace": prov.get("trace")}
+
+    def _net_initial(self, atoms, energy):
+        if self.network is None:
+            return
+        sid, _, _ = self.network.add_structure(atoms, "minimum" if energy is not None else "initial",
+                                               self._net_run, self._net_walker)
+        key = self._net_key("initial")
+        if energy is not None and not self.network.has_event(key):
+            self.network.add_evaluation(sid, energy, type(self.calc).__name__, run=self._net_run)
+        self.network.add_event("discovery", key=key, product=sid, energy=energy, run=self._net_run,
+                               walker=self._net_walker, step=self.c["nsteps"], message="initial structure")
+        self.c["net_state"] = sid
+
+    def _net_proposal(self, modifier_name, candidate, product=None, energy=None, omega=None, accepted=None,
+                      status=None, message=None, what="step", n_force_calls=None):
+        """Record one proposal outcome; returns the record (or None without a network)."""
+        if self.network is None:
+            return None
+        parent = self._net_parent()
+        rec = self.network.record_transformation(
+            parent, candidate, product, energy=energy, calculator=type(self.calc).__name__, relax_status=status,
+            accepted=accepted, omega=omega, run=self._net_run, walker=self._net_walker, step=self.c["nsteps"],
+            key=self._net_key(what), message=message, n_force_calls=n_force_calls,
+            cost={"force_evaluations": n_force_calls}, **self._net_provenance(modifier_name))
+        if accepted and rec.get("product") is not None:
+            self.c["net_state"] = rec["product"]
+        return rec
 
     def _sync_archive_counts(self):
         self.c["n_archive"], self.c["n_struct"] = len(self.archive), self.archive.n_structures
@@ -722,6 +786,7 @@ class Gcbh(Dynamics):
             self.c["energy"] = 0
             self.c["nsteps"] += 1
             self._archive_add(self.atoms, kind="initial", energy=None, omega=None, accepted=True)
+            self._net_initial(self.atoms, None)
             self.traj.write(self.atoms, energy=0)
             self.lm_trajectory.write(self.atoms, energy=0, accept=1)
             self.c["n_traj"] += 1
@@ -747,6 +812,7 @@ class Gcbh(Dynamics):
             self.atoms, kind="initial", energy=en, omega=self.c["fe"], accepted=True,
             folder=os.path.join(self.opt_folder, "opt_0"),
         )
+        self._net_initial(self.atoms, en)
         self.traj.write(self.atoms, energy=en)
         self.lm_trajectory.write(self.atoms, energy=en, accept=1)
         self.c["n_traj"] += 1
@@ -808,6 +874,7 @@ class Gcbh(Dynamics):
                     self.logtxt(
                         f"{modifier_name} did not find a good structure because {emsg} {type(emsg)}"
                     )
+                    self._net_proposal(modifier_name, None, message=str(emsg)[:500], what=f"fail{trials}")
                     unavailable.add(modifier_name)
                     continue
 
@@ -815,6 +882,8 @@ class Gcbh(Dynamics):
                     self.get_ref_potential(newatoms)
                 except ReferenceError as emsg:
                     self.logtxt(f"{modifier_name} proposed an unrepresentable composition: {emsg}")
+                    self._net_proposal(modifier_name, None, message=f"unrepresentable composition: {emsg}"[:500],
+                                       what=f"fail{trials}")
                     unavailable.add(modifier_name)
                     continue
 
@@ -827,11 +896,14 @@ class Gcbh(Dynamics):
                         self.structure_modifiers[modifier_name], "graph_filter", True
                     ) and not self._is_new(proposal_graph, atoms=newatoms):
                         self.logtxt("Atoms object visited previously")
+                        self._net_proposal(modifier_name, newatoms, status="skipped_visited", what=f"visited{trials}")
                         self.c["n_prefiltered"] += 1
                         unavailable.add(modifier_name)
                         continue
 
                 self.logtxt(f"One structure found with modifier {modifier_name}")
+                candidate = newatoms.copy() if self.network is not None else None
+                self._net_candidate = candidate
                 self.c["opt_on"] = self.c["nsteps"]
                 t_relax = perf_counter()
                 result = self._relax(newatoms)
@@ -840,6 +912,8 @@ class Gcbh(Dynamics):
                 self.c["n_relax"] += 1
                 if not result.ok:
                     self._record_failure(modifier_name, result)
+                    self._net_proposal(modifier_name, candidate, status=result.status, message=result.message,
+                                       n_force_calls=self._last_relax[0])
                     self.policy.update(
                         modifier_name,
                         Outcome(status=result.status, n_evals=self._last_relax[0], wall_time=self._last_relax[1]),
@@ -901,6 +975,7 @@ class Gcbh(Dynamics):
         new = self.archive.read_structure(r["structure"])
         new.calc = self.calc
         self.atoms = new
+        self.c["net_state"] = None  # resolved lazily in the network
         self.c["fe"], self.c["energy"] = r["omega"], r["energy"]
         self.c["n_restarts"] += 1
         self.logtxt(f'Stagnation restart {self.c["n_restarts"]}: Omega {r["omega"]:.4f} ({r["formula"]})')
@@ -992,6 +1067,13 @@ class Gcbh(Dynamics):
             proposal_graph=proposal_graph, folder=os.path.join(self.opt_folder, f'opt_{self.c["nsteps"]}'),
         )
         self._write_minimum(relaxed, en, accept)
+        if self.network is not None:
+            cand = getattr(self, "_net_candidate", None)
+            self._net_proposal(modifier_name, cand if cand is not None else proposal, relaxed, energy=en, omega=fn,
+                               accepted=accept, status="converged",
+                               n_force_calls=getattr(self, "_last_relax", (None,))[0])
+            if accept and self.atoms is not relaxed:  # gas removed: the walker continues elsewhere
+                self.c["net_state"] = None
 
         self.adjust_temp(int_accept)
 
@@ -1483,4 +1565,5 @@ class GcbhFlexOpt(Gcbh):
                     self.append_graph(atoms, unique_method=unique_method)
 
         self.atoms = best_atoms
+        self.c["net_state"] = None
         self.c["fe"] = best_fe
