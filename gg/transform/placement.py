@@ -21,6 +21,7 @@ Every placement is checked for clearance against all atoms that are not moving:
 from typing import Callable, Optional
 import numpy as np
 from ase.data import atomic_numbers, covalent_radii
+from gg.graph import edge_vectors
 from gg.selection import Context, edge_vector, mic_vectors
 
 SITE_TYPES = {}
@@ -75,8 +76,8 @@ def free_direction(ctx: Context, members, ignore=()) -> np.ndarray:
     skip = set(members) | set(ignore)
     for m in members:
         for n in g.neighbors(m):
-            if n not in skip:
-                total -= edge_vector(g, m, n)
+            if n not in skip:  # every bonded image counts (small periodic cells)
+                total -= edge_vectors(g, m, n).sum(axis=0)
     ref = default_direction(ctx, center)
     if np.linalg.norm(total) < 1e-6:
         return ref
@@ -106,40 +107,86 @@ def site_center(ctx: Context, members) -> np.ndarray:
     return member_positions(ctx, members).mean(axis=0)
 
 
-def surface_cliques(ctx: Context, surface: np.ndarray, sizes) -> list:
-    """Top (1), bridge (2), hollow (3: triangles, 4: chord-free squares) groups of surface atoms."""
-    g = ctx.graph
+def periodic_surface_cliques(ctx: Context, surface: np.ndarray, sizes) -> list:
+    """``[(members, positions)]`` of top (1), bridge (2), hollow (3: triangles) and fourfold
+    (4: chord-free squares) groups of surface atoms, periodic images included.
+
+    Nodes are (atom, lattice shift) pairs of :func:`gg.graph.periodic_multigraph`, and groups are
+    distinct up to a lattice translation. In small cells a pair bonded through two images gives
+    two bridges, and rings that only close by wrapping around the cell are not hollows.
+    ``positions`` are the unwrapped member positions. Order: by size, then lexicographic, which
+    for cells without multi-image bonds is the historical :func:`surface_cliques` order.
+    """
+    from gg.graph import periodic_multigraph  # pylint: disable=import-outside-toplevel
+
+    atoms, cell = ctx.atoms, ctx.atoms.cell.array
     surf = set(int(i) for i in surface)
-    out = []
+    zero = (0, 0, 0)
+    out = {1: [], 2: [], 3: [], 4: []}
     if 1 in sizes:
-        out += [(i,) for i in sorted(surf)]
-    if 2 in sizes or 3 in sizes or 4 in sizes:
-        adj = {i: set(n for n in g.neighbors(i) if n in surf) for i in surf}
-        if 2 in sizes:
-            out += [(a, b) for a in sorted(surf) for b in sorted(adj[a]) if a < b]
-        if 3 in sizes:
-            for a in sorted(surf):
-                for b in sorted(adj[a]):
-                    if b <= a:
-                        continue
-                    for c in sorted(adj[a] & adj[b]):
-                        if c > b and _not_collinear(ctx, (a, b, c)):
-                            out.append((a, b, c))
-        if 4 in sizes:
-            seen = set()
-            for a in sorted(surf):
-                for b in sorted(adj[a]):
-                    for d in sorted(adj[a]):
-                        if d <= b or d in adj[b]:
+        out[1] = [((i,), atoms.positions[[i]]) for i in sorted(surf)]
+    if {2, 3, 4} & set(sizes):
+        mg = periodic_multigraph(atoms, max_bond_ratio=ctx.max_bond_ratio, max_bond=ctx.max_bond)
+        nbrs = {i: set() for i in surf}  # node (i, 0) -> bonded nodes (j, shift)
+        for i, j, key in mg.edges(keys=True):
+            if i in surf and j in surf:
+                nbrs[i].add((j, tuple(key)))
+                nbrs[j].add((i, tuple(-k for k in key)))
+
+        def rel(n, origin):  # node n as seen from node origin
+            return n[0], tuple(int(v) for v in np.subtract(n[1], origin[1]))
+
+        def bonded(n1, n2):
+            return rel(n2, n1) in nbrs[n1[0]]
+
+        def canon(nodes):  # group up to a lattice translation
+            return min(tuple(sorted(rel(n, o) for n in nodes)) for o in nodes)
+
+        def place(nodes):
+            return np.array([atoms.positions[x] + np.asarray(sx) @ cell for x, sx in nodes])
+
+        seen = set()
+
+        def emit(size, nodes, check=None):
+            key = canon(nodes)
+            if key in seen:
+                return
+            pts = place(nodes)
+            if check is None or check(pts):
+                seen.add(key)
+                out[size].append((tuple(x for x, _ in nodes), pts))
+
+        for a in sorted(surf):
+            A = (a, zero)
+            nb = sorted(nbrs[a])
+            if 2 in sizes:
+                for n in nb:
+                    emit(2, [A, n])
+            if 3 in sizes:
+                for k, nb1 in enumerate(nb):
+                    for nb2 in nb[k + 1:]:
+                        if bonded(nb1, nb2):
+                            emit(3, [A, nb1, nb2], _planar_triangle)
+            if 4 in sizes:
+                for k, nb1 in enumerate(nb):
+                    for nb3 in nb[k + 1:]:
+                        if bonded(nb1, nb3):
                             continue
-                        for c in sorted((adj[b] & adj[d]) - {a}):
-                            if c in adj[a]:
+                        for c_rel in sorted(nbrs[nb1[0]]):
+                            c = (c_rel[0], tuple(int(v) for v in np.add(c_rel[1], nb1[1])))
+                            if c == A or c in (nb1, nb3) or not bonded(c, nb3) or bonded(c, A):
                                 continue
-                            key = frozenset((a, b, c, d))
-                            if key not in seen:
-                                seen.add(key)
-                                out.append((a, b, c, d))
-    return out
+                            emit(4, [A, nb1, c, nb3])
+    return [item for size in (1, 2, 3, 4) if size in sizes for item in out[size]]
+
+
+def surface_cliques(ctx: Context, surface: np.ndarray, sizes) -> list:
+    """Member indices of :func:`periodic_surface_cliques` (historical interface)."""
+    return [members for members, _ in periodic_surface_cliques(ctx, surface, sizes)]
+
+
+def _planar_triangle(pts, tol=0.05):
+    return np.linalg.norm(np.cross(pts[1] - pts[0], pts[2] - pts[0])) > tol
 
 
 def _not_collinear(ctx, members, tol=0.05):
@@ -162,8 +209,7 @@ def adsorption_sites(ctx: Context, spec: dict, element, ignore=(), labels=None) 
     surface[list(ignore)] = False
     scale = float(spec.get("bond_scale", 1.0))
     positions = []
-    for members in surface_cliques(ctx, np.flatnonzero(surface), sizes):
-        pts = member_positions(ctx, members)
+    for members, pts in periodic_surface_cliques(ctx, np.flatnonzero(surface), sizes):
         center = pts.mean(axis=0)
         normal = free_direction(ctx, members, ignore)
         if spec.get("height") is not None:

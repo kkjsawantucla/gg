@@ -47,7 +47,7 @@ LEGACY_BOND_CAP = 0.6
 
 __all__ = [
     "GRAPH_VERSION", "LEGACY_BOND_CAP", "BondPairs", "bond_pairs", "connectivity_graph",
-    "structure_graph", "periodic_multigraph", "node_label", "is_periodic_multi", "coordination",
+    "structure_graph", "periodic_multigraph", "node_label", "is_periodic_multi", "coordination", "edge_vectors",
 ]
 
 
@@ -105,9 +105,10 @@ def _collapse(atoms: Atoms, pairs: BondPairs):
         e = edges.get((a, b))
         if e is None:
             edges[(a, b)] = {"length": float(d), "vector": v, "start": a, "images": 1,
-                             "shift": s}
+                             "shift": s, "vectors": [v]}
         else:
             e["images"] += 1
+            e["vectors"].append(v)
             if d < e["length"]:
                 e.update(length=float(d), vector=v, shift=s)
     return edges, self_images // 2
@@ -128,7 +129,8 @@ def connectivity_graph(
 
     Nodes: ``symbol``, ``label`` (:func:`node_label`), ``self_images``.
     Edges (shortest image): ``length``, ``vector`` (from ``start`` to the other atom),
-    ``start``, ``shift`` and ``images`` (number of bonded images of the pair).
+    ``start``, ``shift``, ``images`` (number of bonded images of the pair) and ``vectors``
+    (one vector per bonded image, from ``start``; see :func:`edge_vectors`).
     """
     g = nx.Graph()
     symbols = atoms.get_chemical_symbols()
@@ -204,3 +206,10 @@ def coordination(graph: nx.Graph, node, counted=None) -> int:
     if counted is None or counted(node):
         n += 2 * graph.nodes[node].get("self_images", 0)
     return n
+
+
+def edge_vectors(graph: nx.Graph, a, b) -> np.ndarray:
+    """All bond vectors from atom ``a`` to the bonded periodic images of ``b`` (n_images, 3)."""
+    data = graph.edges[a, b]
+    vecs = np.asarray(data.get("vectors", [data["vector"]]), float)
+    return vecs if data["start"] == a else -vecs
