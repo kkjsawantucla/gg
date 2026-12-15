@@ -57,6 +57,24 @@ gg status && gg export -o minima.extxyz --lowest 10 && gg report -o report.html
 ~~~
 A complete, runnable version is in `examples/tutorial/`. Everything works offline.
 
+## What is new in 0.8: periodic graph grammar and configuration-space networks
+
+* **One connectivity policy** (`gg.graph.ConnectivityPolicy`) for selections, sites, patterns, validation,
+  fingerprints, differences and networks; the historical uniqueness-only bond ceiling is gone.
+* **Periodic graph equivalence** (`gg.periodic`): lattice-labelled quotient graphs `(i, j, n)`, gauge-invariant
+  fingerprints, and three explicit levels (quotient isomorphism, periodic-graph equivalence, geometric equivalence).
+* **Atom identity levels and namespaces** (`gg.identity`): explicit, persistent-id, calculator-order, *assumed* order,
+  unknown; element order alone is no longer treated as proof of identity.
+* **Composable grammar** (`gg.transform.grammar`): sequence, choice, if, parallel (conflict detection), bounded repeat,
+  inverse, relax boundaries, hierarchical reuse; versioned, hashed, parameterised rules and bundled rule libraries.
+* **Persistent network** (`gg.network`, SQLite): states, physical energies, transformation events with full provenance,
+  layered deduplication, idempotent multi-process writes; shared by GCBH, population walkers and exploration.
+* **Graph differences** (`gg.diff`), **bounded exploration** (`gg.explore`: BFS/DFS/best-first/grand-potential, exact
+  enumeration reporting, resume), **thermodynamic re-ranking** (`gg.thermo`), **budgets** (`gg.budget`), **analysis**
+  (`gg.analysis`) and the CLI commands `gg grammar`, `gg explore`, `gg network`.
+* Examples in `examples/networks/`; documentation pages *Periodic graphs*, *Transformation grammar*,
+  *Configuration-space networks*, *Related work*. Breaking changes: `docs/source/migration.rst`.
+
 ## What is new in 0.7: consolidation and usability
 * **One graph implementation** (`gg.graph`) for uniqueness, archive fingerprints, sites, selections and
   transformations; exact periodic connectivity for small, triclinic and partially periodic cells

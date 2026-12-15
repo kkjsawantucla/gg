@@ -18,6 +18,10 @@ g(raph)-g(cbh) Documentation
    policies
    population
    uniqueness
+   periodic_graphs
+   grammar
+   network
+   related_work
    science
    sites
    selection

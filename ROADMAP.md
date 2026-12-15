@@ -1,5 +1,22 @@
 # Roadmap
 
+## GG 0.8 — composable periodic graph grammar and configuration-space networks (done)
+
+Implemented: unified connectivity policy; periodic graph equivalence (quotient / periodic-graph / geometric);
+atom-identity levels and namespaces; composable grammar with versioned rule libraries; SQLite configuration-space
+network shared by GCBH, populations and exploration; periodic graph differences; bounded resumable exploration;
+thermodynamic re-ranking; computational budgets; analysis and CLI. See `docs/source/network.rst`.
+
+Next (not started):
+
+* Merge each walker's `MinimaArchive` visited filter into the network (one structural memory).
+* Search policies on the network: MCTS / progressive widening, network-guided and uncertainty-aware
+  selection, adaptive effort allocation; multi-fidelity verification, MLIP ensembles, DFT refinement
+  through the `Evaluator` interface.
+* Rule discovery from graph differences of MD / SSW / GCBH trajectories (`gg.diff` output is designed for it).
+* SSW and minima hopping recording into the network; optional point-group-aware equivalence.
+* Transition-state validation of selected network edges (kinetics stays out of scope until then).
+
 ## Status of the next-generation programme (Graph-GCBH)
 
 * **Phase A (done, PR #48)**: geometry-aware uniqueness (`gg.descriptors`, `geometry:` config), modifier-policy interface

@@ -1,5 +1,28 @@
+Migration notes (0.8)
+=====================
+
+0.8 does not preserve historical behaviour where it conflicted with a coherent architecture.
+
+Breaking changes
+----------------
+
+* **Connectivity.** ``bond_cap`` / ``LEGACY_BOND_CAP`` are removed: the uniqueness graph of ``Gcbh``,
+  ``atoms_to_graph`` and ``structure_graph`` use exactly the selection/transformation criterion
+  (:class:`gg.graph.ConnectivityPolicy`). With large ``max_bond``/``max_bond_ratio`` values the
+  uniqueness graph of a run can now have more edges than in 0.7. ``atoms_to_graph`` no longer accepts
+  the ignored ``nl`` argument; ``structure_graph`` defaults to ``max_bond_ratio=1.2``.
+  :data:`gg.graph.GRAPH_VERSION` is 3, so archive fingerprints written by 0.7 are recomputed.
+* **Identity.** ``transfer`` records the correspondence level in ``atoms.info["gg_identity"]``
+  (``verified``, ``persistent_id``, ``calculator_order``, ``assumed_order`` or ``unknown``;
+  ``"unmapped"`` is now ``"unknown"``). New ``order=`` argument (``guaranteed`` / ``assumed`` /
+  ``never``). Structures receive an identity namespace (``atoms.info["gg_namespace"]``); ``gg_id`` of
+  atoms added later are hashed values in ``[2^24, 2^31)`` instead of ``max + 1``.
+* ``Rule.apply_traced`` returns the change record; ``Rule.hash`` / ``Rule.deterministic`` added.
+* New run key ``network`` (GCBH) and ``PopulationConfig.network``; modifier files accept a top-level
+  ``grammar:`` block and ``{grammar: name}`` modifiers.
+
 Migration and compatibility notes (0.7)
-=======================================
+---------------------------------------
 
 Python workflows, input files and the ``add_mono`` / ``add_bi`` scripts keep working. Changes in
 behaviour are listed here.

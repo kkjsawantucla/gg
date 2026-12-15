@@ -1,5 +1,4 @@
 """GCBH and population walkers record into the shared network without changing their decisions."""
-import os
 import numpy as np
 import yaml
 from ase.build import fcc111

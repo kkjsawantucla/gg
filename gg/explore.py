@@ -258,11 +258,10 @@ class Explorer:
                         k += 1
             return
         self.report.sampled = True  # composites are sampled
-        relax = None
-        if step.needs_relax and self.evaluator is not None:
-            def relax(a):
-                ev = self.evaluator.relax(a, self.budget)
-                return ev.atoms
+        def relax_with_budget(a):
+            return self.evaluator.relax(a, self.budget).atoms
+
+        relax = relax_with_budget if step.needs_relax and self.evaluator is not None else None
         for k in range(self.max_candidates):
             try:
                 out = self.grammar.apply(step, atoms, rng, relax=relax, defer_relax=self.evaluator is None)

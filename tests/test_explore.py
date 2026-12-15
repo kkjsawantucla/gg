@@ -23,7 +23,6 @@ def ring(n=6):
 
 def necklaces(n, kmax):
     """Binary necklaces of length n under rotation with at most kmax beads (Burnside)."""
-    from math import comb, gcd
     from itertools import product
     total = 0
     for k in range(kmax + 1):
