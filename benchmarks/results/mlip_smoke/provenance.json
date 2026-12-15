@@ -1,0 +1,11 @@
+[
+ {
+  "spec": {
+   "model": "emt",
+   "device": "cpu",
+   "dtype": "float64",
+   "threads": 1
+  },
+  "python": "3.13.18"
+ }
+]

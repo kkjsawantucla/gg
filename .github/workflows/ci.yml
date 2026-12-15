@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the placement benchmark exports the pinned gg 0.8.0 commit for the legacy baseline
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -17,5 +19,9 @@ jobs:
         run: pip install ".[test]"
       - name: Scientific regression tests (EMT / analytic, no network)
         run: pytest
+      - name: MLIP benchmark smoke campaign (EMT, CPU, offline, zero cloud cost)
+        run: python -m benchmarks.mlip.run --campaign smoke --device cpu --out "$RUNNER_TEMP/mlip_smoke"
+      - name: Pilot dry run (planning only, nothing submitted)
+        run: python -m benchmarks.cloud.modal_runner --campaign pilot --stage calibration --max-budget-usd 5 --dry-run
       - name: Core import works without OPENAI_API_KEY
         run: python -c "import gg, gg.gcbh, gg.phase_diag, gg.ai_tools.agent_tools"

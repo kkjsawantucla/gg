@@ -36,6 +36,10 @@ dependencies = [
 # Natural-language code generation helpers (gg.ai_tools); needs network + API key.
 ai = ["openai"]
 test = ["pytest"]
+# Pretrained MLIP benchmarks (benchmarks/mlip); weights are downloaded on first use, never in CI.
+mlip = ["mace-torch==0.3.17", "torch"]
+# Modal cloud runner (benchmarks/cloud); paid execution is disabled by default.
+cloud = ["modal>=1.7"]
 docs = ["sphinx", "sphinx-rtd-theme", "sphinxext-opengraph"]
 
 [project.urls]
