@@ -1,6 +1,6 @@
 # F. Inspect, reconcile and cancel outstanding benchmark jobs; record verified provider billing.
 # Never starts compute and never submits replacement jobs.
-name: "Bench 4: cancel / reconcile"
+name: "Bench 4: cancel / reconcile / resources"
 on:
   workflow_dispatch:
     inputs:
@@ -9,16 +9,17 @@ on:
         options: [pilot]
         default: pilot
       action:
-        description: "inspect | reconcile | cancel | release-ambiguous | record-billing"
+        description: "inspect | reconcile | cancel | release-ambiguous | record-billing | resources | initialize | restore-ledger | acknowledge-results-loss"
         type: choice
-        options: [inspect, reconcile, cancel, release-ambiguous, record-billing]
+        options: [inspect, reconcile, cancel, release-ambiguous, record-billing, resources, initialize, restore-ledger,
+                  acknowledge-results-loss]
         default: inspect
       attempt:
         description: Attempt id (16 hex) to cancel; empty = all outstanding attempts
         type: string
         default: ""
       confirm:
-        description: Type RELEASE for release-ambiguous
+        description: "Type RELEASE (release-ambiguous), RESTORE (restore-ledger) or ACKNOWLEDGE (acknowledge-results-loss)"
         type: string
         default: ""
       usd:
@@ -32,6 +33,7 @@ on:
 
 permissions:
   contents: read
+  actions: read   # read earlier benchmark artifacts as ledger evidence (resources / initialize / restore-ledger)
 
 concurrency:
   group: modal-ledger-pilot
@@ -62,6 +64,11 @@ jobs:
           INPUT_USD: ${{ inputs.usd }}
           INPUT_PERIOD: ${{ inputs.period }}
         run: python -m benchmarks.cloud.gha inputs cancel
+      - name: GitHub-side ledger evidence (trusted artifacts of earlier benchmark runs)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAMPAIGN: ${{ steps.in.outputs.campaign }}
+        run: python -m benchmarks.cloud.gha ledger-evidence --campaign "$CAMPAIGN" --out "$RUNNER_TEMP/evidence"
       - name: Run
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
@@ -72,7 +79,7 @@ jobs:
           USD: ${{ steps.in.outputs.usd }}
           PERIOD: ${{ steps.in.outputs.period }}
         run: |
-          common=(--campaign "$CAMPAIGN" --out "$RUNNER_TEMP/out")
+          common=(--campaign "$CAMPAIGN" --out "$RUNNER_TEMP/out" --github-evidence "$RUNNER_TEMP/evidence/ledger_events.json")
           case "$ACTION" in
             inspect)           python -m benchmarks.cloud.orchestrate ledger "${common[@]}" ;;
             reconcile)         python -m benchmarks.cloud.orchestrate reconcile "${common[@]}" ;;
@@ -80,6 +87,10 @@ jobs:
                                python -m benchmarks.cloud.orchestrate cancel "${common[@]}" ;;
             release-ambiguous) python -m benchmarks.cloud.orchestrate reconcile "${common[@]}" --release-unobserved-after-s 7200 ;;
             record-billing)    python -m benchmarks.cloud.orchestrate billing "${common[@]}" --usd "$USD" --period "$PERIOD" ;;
+            resources)         python -m benchmarks.cloud.orchestrate resources "${common[@]}" ;;
+            initialize)        python -m benchmarks.cloud.orchestrate init "${common[@]}" ;;
+            restore-ledger)    python -m benchmarks.cloud.orchestrate restore-ledger "${common[@]}" ;;
+            acknowledge-results-loss) python -m benchmarks.cloud.orchestrate acknowledge-results-loss "${common[@]}" ;;
           esac
       - name: Check artifacts for credentials
         if: always()
