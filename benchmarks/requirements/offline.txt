@@ -1,0 +1,10 @@
+# Offline benchmark CI and planning (no MLIP, no cloud): pinned versions verified in the development container.
+ase==3.30.0
+numpy==2.5.3
+scipy==1.18.1
+networkx==3.7
+pandas==3.0.5
+matplotlib==3.11.2
+PyYAML==6.0.3
+rich==15.0.0
+pytest==9.1.1

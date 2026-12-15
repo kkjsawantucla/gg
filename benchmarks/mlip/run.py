@@ -115,7 +115,9 @@ def execute(job: dict, out_root: str) -> dict:
     with open(os.path.join(d, "job.json"), "w", encoding="utf-8") as f:
         json.dump(job, f, indent=1, sort_keys=True)
     t0 = time.perf_counter()
-    res = {"id": job["id"], "job": job, "host": platform.node(), "started": time.time()}
+    res = {"id": job["id"], "job": job, "host": platform.node(), "started": time.time(),
+           "environment": {"gg_commit": os.environ.get("GG_COMMIT"), "python": platform.python_version(),
+                           "machine": platform.machine(), "cpu_count": os.cpu_count(), "platform": platform.platform()}}
     try:
         if job["kind"] == "sampling":
             from benchmarks.mlip import sampling  # pylint: disable=import-outside-toplevel
@@ -127,7 +129,8 @@ def execute(job: dict, out_root: str) -> dict:
             system = SYSTEMS[job["system"]]
             mu, refs = _mu(system, job["calculator"])
             res["mu"], res["reference_energies"] = mu, refs
-            calc.n_calls, calc.seconds = 0, 0.0
+            calc.reset()
+            calc.category = "relaxation"  # placement / calibration: single point + relaxation per candidate
             if job["kind"] in ("calibration", "throughput"):
                 from benchmarks.mlip import placement  # pylint: disable=import-outside-toplevel
                 slab = system.build(job["seed"])
@@ -151,6 +154,7 @@ def execute(job: dict, out_root: str) -> dict:
                                                           job["budget"], os.path.join(d, "work"))
                 res["descriptor"]["overhead_s"] = descriptor_search.descriptor_overhead(system.build(0), job["calculator"])
             res["force_evals"], res["calc_seconds"] = calc.n_calls, calc.seconds
+            res["model_calls_by_category"] = dict(calc.by_category)
         res["status"] = "ok"
     except Exception as exc:  # pylint: disable=broad-except  (one failed job must not stop a batch)
         res["status"], res["error"] = "failed", f"{type(exc).__name__}: {exc}"

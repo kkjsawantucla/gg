@@ -1,0 +1,175 @@
+{
+ "model": "mace-mh-1",
+ "head": "oc20_usemppbe",
+ "dtype": "float64",
+ "device": "cpu",
+ "started": 1797338377.3359609,
+ "versions": {
+  "python": "3.13.18",
+  "platform": "Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "torch": "2.9.1+cu128",
+  "mace": "0.3.17",
+  "ase": "3.30.0",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "e3nn": "0.4.4",
+  "mace-torch": "0.3.17",
+  "torch_threads": 4,
+  "cuda_available": false
+ },
+ "checks": {
+  "model_identifier": {
+   "ok": true,
+   "required": true,
+   "mace_name": "mh-1",
+   "upstream_url": "https://github.com/ACEsuit/mace-foundations/releases/download/mace_mh_1/mace-mh-1.model",
+   "registry_url": "https://github.com/ACEsuit/mace-foundations/releases/download/mace_mh_1/mace-mh-1.model"
+  },
+  "checkpoint_and_load": {
+   "ok": true,
+   "required": true,
+   "sha256": "a522eb7f59c7879963d41586528f4980baf33e086c94aa92e3eafdeccad3be47",
+   "bytes": 59208139,
+   "license": "see https://github.com/ACEsuit/mace-foundations"
+  },
+  "heads": {
+   "ok": true,
+   "required": true,
+   "available_heads": [
+    "matpes_r2scan",
+    "mp_pbe_refit_add",
+    "spice_wB97M",
+    "oc20_usemppbe",
+    "omol",
+    "omat_pbe"
+   ],
+   "selected": "oc20_usemppbe"
+  },
+  "oh-cu111:energy_forces": {
+   "ok": true,
+   "required": true,
+   "energy": -90.88368014986642,
+   "fmax": 1.0693974990969255,
+   "n_atoms": 29,
+   "model_calls": 1
+  },
+  "oh-cu111:force_consistency": {
+   "ok": true,
+   "required": true,
+   "finite_difference": 1.0693383153395075,
+   "model": 1.0693974990969255,
+   "step": 0.001
+  },
+  "oh-cu111:determinism": {
+   "ok": true,
+   "required": false,
+   "energy_repeat": -90.88368014986642,
+   "delta": 0.0
+  },
+  "oh-cu111:relaxation": {
+   "ok": true,
+   "required": true,
+   "status": "converged",
+   "energy": -91.08651982178993,
+   "fmax": 0.04659753982613423,
+   "n_steps": 14,
+   "n_force_evals": 14,
+   "model_calls": 14,
+   "by_category": {
+    "unspecified": 14
+   },
+   "seconds": 10.946780465000074,
+   "molecular_connectivity_preserved": true,
+   "energy_drop": -0.20283967192351327
+  },
+  "oh-cu111:descriptors": {
+   "ok": true,
+   "required": true,
+   "shape": [
+    29,
+    1024
+   ]
+  },
+  "formate-cu111:energy_forces": {
+   "ok": true,
+   "required": true,
+   "energy": -105.39956274551717,
+   "fmax": 4.795883880834764,
+   "n_atoms": 31,
+   "model_calls": 1
+  },
+  "formate-cu111:force_consistency": {
+   "ok": true,
+   "required": true,
+   "finite_difference": 2.094346671427161,
+   "model": 2.0943513690526085,
+   "step": 0.001
+  },
+  "formate-cu111:determinism": {
+   "ok": true,
+   "required": false,
+   "energy_repeat": -105.39956274551717,
+   "delta": 0.0
+  },
+  "formate-cu111:relaxation": {
+   "ok": true,
+   "required": true,
+   "status": "unconverged",
+   "energy": -106.38147348826622,
+   "fmax": 0.10681732776835434,
+   "n_steps": 60,
+   "n_force_evals": 60,
+   "model_calls": 60,
+   "by_category": {
+    "unspecified": 60
+   },
+   "seconds": 59.594125950000034,
+   "molecular_connectivity_preserved": true,
+   "energy_drop": -0.9819107427490508
+  },
+  "formate-cu111:descriptors": {
+   "ok": true,
+   "required": true,
+   "shape": [
+    31,
+    1024
+   ]
+  }
+ },
+ "domain_note": "Multi-head foundation model; one head is trained on surface/catalysis data. The head must be chosen explicitly and its training set checked against the intended chemistry before quantitative use.",
+ "load_s": 0.19594080199999553,
+ "provenance": {
+  "checkpoint_sha256": "a522eb7f59c7879963d41586528f4980baf33e086c94aa92e3eafdeccad3be47",
+  "checkpoint_url": "https://github.com/ACEsuit/mace-foundations/releases/download/mace_mh_1/mace-mh-1.model",
+  "license": "see https://github.com/ACEsuit/mace-foundations",
+  "available_heads": [
+   "matpes_r2scan",
+   "mp_pbe_refit_add",
+   "spice_wB97M",
+   "oc20_usemppbe",
+   "omol",
+   "omat_pbe"
+  ],
+  "head": "oc20_usemppbe",
+  "mace_version": "0.3.17",
+  "torch_version": "2.9.1+cu128",
+  "cuda": false,
+  "gpu": null,
+  "spec": {
+   "model": "mace-mh-1",
+   "device": "cpu",
+   "dtype": "float64",
+   "threads": 2,
+   "head": "oc20_usemppbe"
+  },
+  "python": "3.13.18"
+ },
+ "seconds_per_force_eval_cpu": {
+  "oh-cu111": 0.7819128903571482,
+  "formate-cu111": 0.9932354325000006
+ },
+ "passed": true,
+ "wall_s": 78.39743258199996
+}

@@ -44,16 +44,19 @@ def run(system, arm, calc, mu, relax_cfg, seed, budget, workdir) -> dict:
     os.makedirs(workdir, exist_ok=True)
     home = os.getcwd()
     os.chdir(workdir)
-    n0, calc.n_calls = calc.n_calls, 0
+    calc.reset(limit=int(budget))  # strict budget, as in global_search
     try:
-        tr, extra = G.run_gcbh(system, system.build(seed), calc, mu, relax_cfg, seed, budget, ARMS[arm], G.modifiers(system))
+        start = G.start_structure(system, seed, G.GC)
+        tr, extra = G.run_gcbh(system, start, calc, mu, relax_cfg, seed, budget, ARMS[arm], G.modifiers(system, G.GC))
     finally:
         os.chdir(home)
-    out = {"arm": arm, "seed": seed, "budget": budget, "force_evals": calc.n_calls, "history": tr.history,
+        calc.limit = None
+    out = {"arm": arm, "ensemble": G.GC, "seed": seed, "budget": budget, "force_evals": calc.n_calls,
+           "overshoot": max(calc.n_calls - budget, 0), "model_calls_by_category": dict(calc.by_category),
+           "diagnostic_flags": tr.flags, "history": tr.history,
            "best_omega": tr.best_all, "best_omega_valid": tr.best_valid, "unique_minima": len(tr.minima), **extra}
     pol = extra.get("policy") or {}
     out["move_stats"] = pol
-    calc.n_calls = n0
     return out
 
 
