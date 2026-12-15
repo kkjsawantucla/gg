@@ -9,7 +9,7 @@ from networkx.algorithms.isomorphism import GraphMatcher
 import numpy as np
 from numpy.linalg import norm
 import matplotlib.pyplot as plt
-from ase.data import covalent_radii, chemical_symbols
+from ase.data import chemical_symbols
 from ase import Atoms
 from ase.data.colors import jmol_colors
 from ase.build import molecule
