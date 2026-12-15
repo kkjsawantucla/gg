@@ -212,6 +212,11 @@ def evaluate(system, method, cands, calc, relax_cfg, mu=None, out_dir=None) -> l
         row["mode_initial"] = before["mode"]
         if res.atoms is not None and res.status in ("converged", "unconverged"):
             after = fragment_analysis(res.atoms, c["frag_idx"], c["anchor_idx"], substrate, frag_template)
+            from benchmarks.mlip import diagnostics as D  # pylint: disable=import-outside-toplevel
+            cfg = {**D.config(system), "fragment_formulas": [a[c["frag_idx"]].get_chemical_formula()]}
+            diag = D.classify(res.atoms, res.status, substrate, a, cfg)
+            row.update({"diagnostic_flags": diag["flags"], "physically_valid": diag["valid"],
+                        "substrate_rms": diag["substrate_rms"]})
             row.update({"mode_final": after["mode"], "mode_changed": after["mode"] != before["mode"],
                         "desorbed": after["mode"] == 0, "dissociated": after["dissociated"],
                         "connectivity_preserved": after["connectivity_preserved"],
