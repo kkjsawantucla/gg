@@ -430,8 +430,10 @@ def test_mocked_execute_reconcile_retrieve(tmp_path, monkeypatch):
     assert r["downloaded"] == m["n_jobs"] and os.path.exists(os.path.join(out, "report.md"))
     met = json.load(open(os.path.join(out, "metrics.json")))
     assert met["search_by_ensemble"]["fixed"]["n_complete_blocks"] == 1
-    md = O.results_markdown(r["summary"], r["downloaded"], r["n_jobs"]) + O.md_ledger(led.summary())
-    assert "verified provider billing" in md and "not entered" in md
+    from benchmarks.cloud.__main__ import md_ledger
+    from benchmarks.cloud.lifecycle import results_tables
+    md = results_tables(r["summary"]) + md_ledger(led.summary())
+    assert "verified provider billing" in md and "not entered" in md and "graph_fixed" in md
 
 
 def test_mocked_ambiguous_spawn_and_interrupted_workflow(tmp_path, monkeypatch):
@@ -478,17 +480,20 @@ def test_worker_refuses_other_commit(tmp_path):
                        str(tmp_path), str(tmp_path), lambda: None, "b")
 
 
-def test_cli_execute_refuses_without_modal_backend(tmp_path, monkeypatch, capsys):
+def test_cli_dry_run_writes_verifiable_manifest(tmp_path, monkeypatch, capsys):
+    from benchmarks.cloud.__main__ import main
     monkeypatch.setenv("GG_COMMIT", COMMIT)
     out = str(tmp_path / "p")
-    assert O.main(["plan", "--campaign", "pilot", "--stage", "calibration", "--budget-usd", "0.5", "--out", out,
-                   "--summary", ""]) == 0
-    h = open(os.path.join(out, "plan_hash.txt")).read().strip()
-    assert O.main(["verify", "--manifest", os.path.join(out, "manifest.json"), "--plan-hash", h, "--budget-usd",
-                   "0.5", "--summary", ""]) == 0
-    assert O.main(["execute", "--manifest", os.path.join(out, "manifest.json"), "--plan-hash", h, "--budget-usd",
-                   "0.5", "--local-ledger", str(tmp_path / "l"), "--summary", ""]) == 2
-    assert "REFUSED" in capsys.readouterr().out
+    assert main(["dry-run", "--stage", "calibration", "--budget-usd", "0.6", "--out", out, "--summary", ""]) == 0
+    m = M.load(os.path.join(out, "manifest_calibration.json"))
+    M.verify(m, m["plan_hash"], None, m["authorized_usd"], COMMIT)     # reproducible from this checkout
+    assert "nothing was submitted" in capsys.readouterr().out
+    # without measured throughput placement is not sized from assumed GPU performance
+    assert main(["dry-run", "--stage", "placement", "--budget-usd", "2", "--out", out, "--summary", ""]) == 0
+    st = json.load(open(os.path.join(out, "status.json")))
+    assert st["stages"]["placement"]["status"] == "sized after calibration"
+    with pytest.raises(M.PlanError, match="measured throughput"):
+        M.plan_from_inputs({"campaign": "pilot", "stage": "placement", "authorized_usd": 2.0})
 
 
 def test_requirements_worker_matches_verified_environment():
@@ -580,41 +585,44 @@ def test_diagnostics_flag_without_invalidating_chemistry():
 # ------------------------------------------------------------------ GitHub Actions helpers
 def test_workflow_input_validation(monkeypatch):
     from benchmarks.cloud import gha
-    good = {"CAMPAIGN": "pilot", "STAGE": "calibration", "SYSTEM": "all", "MODEL": "mace-mp-0-small", "HEAD": "none",
-            "GPU": "L4", "PRECISION": "float32", "BUDGET_USD": "0.50", "SEARCH_BUDGET": "", "N_SEEDS": "2"}
+    good = {"OPERATION": "run", "STAGE": "full", "SYSTEM": "all", "MODEL": "mace-mp-0-small", "HEAD": "none",
+            "GPU": "L4", "PRECISION": "float32", "BUDGET_USD": "0.50", "SEARCH_BUDGET": "", "N_SEEDS": "2",
+            "RETRY_FAILED": "false", "RUN_KEY": ""}
     for k, v in good.items():
         monkeypatch.setenv(f"INPUT_{k}", v)
-    assert gha.validate("plan")["budget_usd"] == "0.50"
+    out = gha.validate("benchmark")
+    assert out["budget_usd"] == "0.50" and out["paid"] == "true"
     for k, bad in (("BUDGET_USD", "1e3"), ("BUDGET_USD", "-1"), ("BUDGET_USD", "nan"), ("BUDGET_USD", "6.00"),
-                   ("MODEL", "mace-mp-0-small; curl evil"), ("GPU", "H100"), ("HEAD", "oc20_usemppbe"),
-                   ("N_SEEDS", "0"), ("SEARCH_BUDGET", "10"), ("STAGE", "$(id)")):
+                   ("BUDGET_USD", "0"), ("MODEL", "mace-mp-0-small; curl evil"), ("GPU", "H100"),
+                   ("HEAD", "oc20_usemppbe"), ("N_SEEDS", "0"), ("SEARCH_BUDGET", "10"), ("STAGE", "$(id)"),
+                   ("OPERATION", "execute"), ("RUN_KEY", "gh1"), ("RETRY_FAILED", "yes")):
         monkeypatch.setenv(f"INPUT_{k}", bad)
         with pytest.raises(gha.InputError):
-            gha.validate("plan")
+            gha.validate("benchmark")
         monkeypatch.setenv(f"INPUT_{k}", good[k])
-    monkeypatch.setenv("INPUT_PLAN_RUN_ID", "123")
-    monkeypatch.setenv("INPUT_PLAN_HASH", "a" * 64)
-    monkeypatch.setenv("INPUT_BUDGET_USD", "0.50")
-    monkeypatch.setenv("INPUT_CONFIRM", "yes")
-    with pytest.raises(gha.InputError, match="EXECUTE"):
-        gha.validate("execute")
-    monkeypatch.setenv("INPUT_CONFIRM", "EXECUTE")
+    monkeypatch.setenv("INPUT_OPERATION", "dry-run")
     monkeypatch.setenv("INPUT_BUDGET_USD", "0")
-    with pytest.raises(gha.InputError):                  # paid execution needs a positive budget
-        gha.validate("execute")
-
-
-def test_source_run_rejects_fork_and_untrusted_runs():
-    from benchmarks.cloud import gha
-    ok = {"path": ".github/workflows/bench-plan.yml", "event": "workflow_dispatch", "head_branch": "main",
-          "head_sha": "s1", "conclusion": "success", "head_repository": {"full_name": "o/r"},
-          "repository": {"full_name": "o/r"}, "actor": {"login": "me"}}
-    assert gha.source_run("5", "bench-plan.yml", "s1", "o/r", "t", api=lambda u: ok)["head_sha"] == "s1"
-    for change in ({"event": "pull_request"}, {"head_repository": {"full_name": "fork/r"}},
-                   {"path": ".github/workflows/ci.yml"}, {"head_sha": "other"}, {"head_branch": "feature"},
-                   {"conclusion": "failure"}):
-        with pytest.raises(gha.InputError):
-            gha.source_run("5", "bench-plan.yml", "s1", "o/r", "t", api=lambda u, c=change: {**ok, **c})
+    assert gha.validate("benchmark")["paid"] == "false"
+    monkeypatch.setenv("INPUT_OPERATION", "resume")
+    with pytest.raises(gha.InputError, match="run key"):
+        gha.validate("benchmark")
+    for key in ("gh12345", "local-0123456789ab"):
+        monkeypatch.setenv("INPUT_RUN_KEY", key)
+        assert gha.validate("benchmark")["run_key"] == key
+    monkeypatch.setenv("INPUT_RUN_KEY", "gh1;rm -rf /")
+    with pytest.raises(gha.InputError):
+        gha.validate("benchmark")
+    # control workflow: destructive actions need their confirmation word
+    monkeypatch.setenv("INPUT_ACTION", "cancel")
+    monkeypatch.setenv("INPUT_CONFIRM", "")
+    with pytest.raises(gha.InputError, match="CANCEL"):
+        gha.validate("control")
+    monkeypatch.setenv("INPUT_CONFIRM", "CANCEL")
+    monkeypatch.setenv("INPUT_TARGET", "gh99")
+    assert gha.validate("control")["target"] == "gh99"
+    monkeypatch.setenv("INPUT_TARGET", "../../etc")
+    with pytest.raises(gha.InputError):
+        gha.validate("control")
 
 
 def test_artifact_secret_scan(tmp_path, monkeypatch):

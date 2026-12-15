@@ -1,8 +1,8 @@
 # Pilot campaign: total Modal cap $5.00 (cumulative over all stages, enforced by the durable ledger).
 # Stage 0 (CPU compatibility, $0 Modal) runs on GitHub Actions: .github/workflows/mlip-cpu-smoke.yml.
 # Primary experiment: formate (HCOO) on Cu(111); control: OH on Cu(111).
-# Nothing here runs automatically: every paid stage needs a plan (bench-plan.yml), then an explicitly authorized
-# execution of exactly that plan hash from main in the protected `modal-research` environment (bench-execute.yml).
+# Nothing here runs automatically: paid stages run only from the "gg — Run Benchmark" workflow (benchmark.yml) with an
+# explicit positive budget, from main, after approval of the protected `modal-research` environment.
 campaign: pilot
 cap_usd: 5.00            # campaign-level cumulative limit (all stages, retries and failures included)
 reserve_usd: 1.00        # not allocated to any stage: covers failures, retries and extra validation

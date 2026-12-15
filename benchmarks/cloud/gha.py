@@ -1,35 +1,53 @@
-"""GitHub Actions helpers for the benchmark workflows (no third-party code, no shell interpolation).
+"""GitHub Actions integration of the benchmark workflows (standard library only; no shell interpolation).
 
-Workflow inputs are passed to this module **only through environment variables** (``INPUT_*``), validated against
-explicit allowlists / regular expressions, and written to ``$GITHUB_OUTPUT``; workflow ``run:`` scripts never
-interpolate ``${{ inputs.* }}`` directly.
+* **Inputs.** Workflow inputs reach Python only through ``INPUT_*`` environment variables, are validated against
+  allowlists / regular expressions here, and are written to ``$GITHUB_OUTPUT``. ``run:`` scripts never interpolate
+  ``${{ inputs.* }}``.
+* **Credential hygiene.** :func:`scan` refuses to let an artifact directory be uploaded if it contains a credential
+  value, a token pattern or a model checkpoint; :func:`redact` scrubs text before it reaches logs or reports.
+* **Ledger evidence.** :func:`collect_evidence` reads the ledger copies that earlier benchmark runs uploaded as
+  artifacts. This is *backup* evidence only, used when (re)initializing storage, to detect loss of Modal storage.
+  Inspection and cancellation never depend on it.
 
-    python -m benchmarks.cloud.gha inputs plan|execute|retrieve|cancel|cpu
-    python -m benchmarks.cloud.gha source-run --run-id N --workflow bench-plan.yml
+Why custom artifact download code is still needed: ``actions/download-artifact`` and ``gh run download`` both need a
+known run id; discovering the newest ledger copy across runs needs the artifacts listing API. The download itself
+follows GitHub's documented flow: ``GET .../artifacts/{id}/zip`` answers ``302`` with a short-lived *signed* URL on
+Azure Blob Storage. The signed URL carries its own authorization, and Azure answers ``401`` when it also receives a
+GitHub ``Authorization`` header (run 49630728868: ``urllib`` copies request headers onto redirects). Here redirects
+are never followed automatically; credentials are attached only to ``https://api.github.com`` and each redirect
+target is checked (HTTPS, allowlisted storage host) before it is fetched **without** credentials.
+
+    python -m benchmarks.cloud.gha inputs benchmark|control|cpu
     python -m benchmarks.cloud.gha scan DIR [DIR ...]
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
 import sys
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
+import zipfile
 
 CAMPAIGNS = ("pilot",)
-STAGES = ("calibration", "placement", "search")
+OPERATIONS = ("dry-run", "run", "resume")
+STAGES = ("full", "calibration", "placement", "search")
 SYSTEMS = ("all", "formate-cu111", "oh-cu111")
 MODELS = ("mace-mp-0-small", "mace-omat-0-small", "mace-mh-1")
 HEADS = ("none", "oc20_usemppbe", "omat_pbe", "mp_pbe_refit_add", "matpes_r2scan", "omol", "spice_wB97M")
 GPUS = ("L4", "T4", "A10G")
 DTYPES = ("float32", "float64")
-CANCEL_ACTIONS = ("inspect", "reconcile", "cancel", "release-ambiguous", "record-billing", "resources", "initialize",
-                  "restore-ledger", "acknowledge-results-loss")
-CONFIRM_WORDS = {"release-ambiguous": "RELEASE", "restore-ledger": "RESTORE", "acknowledge-results-loss": "ACKNOWLEDGE"}
+CONTROL_ACTIONS = ("status", "cancel", "reconcile", "recover", "record-billing", "initialize", "release-ambiguous",
+                   "restore-ledger", "acknowledge-results-loss")
+CONFIRM_WORDS = {"cancel": "CANCEL", "release-ambiguous": "RELEASE", "restore-ledger": "RESTORE",
+                 "acknowledge-results-loss": "ACKNOWLEDGE"}
 RE_USD = re.compile(r"^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$")      # 0 .. 99.99, at most two decimals
 RE_INT = re.compile(r"^[1-9][0-9]{0,4}$")
-RE_RUN = re.compile(r"^[1-9][0-9]{0,19}$")
-RE_HASH = re.compile(r"^[0-9a-f]{64}$")
+RE_RUN_KEY = re.compile(r"^(gh[1-9][0-9]{0,19}|local-[0-9a-f]{12})$")
 RE_ATTEMPT = re.compile(r"^[0-9a-f]{16}$")
 RE_PERIOD = re.compile(r"^[0-9]{4}-[0-9]{2}(-[0-9]{2})?(/[0-9]{4}-[0-9]{2}(-[0-9]{2})?)?$")
 MAX_AUTHORIZED_USD = 5.00   # nothing above the pilot cap can be authorized from the UI without a code change
@@ -53,14 +71,11 @@ def _choice(name, allowed, default=None):
     return v
 
 
-def _usd(name, positive=False):
+def _usd(name):
     v = _get(name)
     if not RE_USD.match(v):
         raise InputError(f"input {name} must be a dollar amount like 0.50")
-    x = float(v)
-    if positive and x <= 0:
-        raise InputError(f"input {name} must be > 0")
-    if x > MAX_AUTHORIZED_USD:
+    if float(v) > MAX_AUTHORIZED_USD:
         raise InputError(f"input {name} exceeds the ${MAX_AUTHORIZED_USD:.2f} pilot maximum")
     return v
 
@@ -72,38 +87,46 @@ def _regex(name, rx, required=True):
     return v
 
 
+def _model_head():
+    model, head = _choice("model", MODELS), _choice("head", HEADS, "none")
+    if (model == "mace-mh-1") != (head != "none"):
+        raise InputError("mace-mh-1 needs an explicit head; other models take head=none")
+    return model, head
+
+
 def validate(kind: str) -> dict:
     out = {}
-    if kind in ("plan",):
-        out["campaign"] = _choice("campaign", CAMPAIGNS)
+    if kind == "benchmark":
+        out["operation"] = _choice("operation", OPERATIONS)
         out["stage"] = _choice("stage", STAGES)
         out["system"] = _choice("system", SYSTEMS, "all")
-        out["model"] = _choice("model", MODELS)
-        out["head"] = _choice("head", HEADS, "none")
-        if (out["model"] == "mace-mh-1") != (out["head"] != "none"):
-            raise InputError("mace-mh-1 needs an explicit head; other models take head=none")
+        out["model"], out["head"] = _model_head()
         out["gpu"] = _choice("gpu", GPUS)
         out["precision"] = _choice("precision", DTYPES)
         out["budget_usd"] = _usd("budget_usd")
-        out["search_budget"] = _regex("search_budget", RE_INT, required=False)
-        if out["search_budget"] and not 20 <= int(out["search_budget"]) <= 5000:
-            raise InputError("search_budget must be 20..5000 force evaluations")
         out["n_seeds"] = _regex("n_seeds", RE_INT)
         if int(out["n_seeds"]) > 10:
             raise InputError("n_seeds must be <= 10")
-        out["calibration_run_id"] = _regex("calibration_run_id", RE_RUN, required=False)
-    elif kind == "execute":
-        out["plan_run_id"] = _regex("plan_run_id", RE_RUN)
-        out["plan_hash"] = _regex("plan_hash", RE_HASH)
-        out["budget_usd"] = _usd("budget_usd", positive=True)
-        if _get("confirm") != "EXECUTE":
-            raise InputError("type EXECUTE in the confirmation field to authorize paid execution")
-    elif kind == "retrieve":
-        out["plan_run_id"] = _regex("plan_run_id", RE_RUN)
-    elif kind == "cancel":
-        out["campaign"] = _choice("campaign", CAMPAIGNS)
-        out["action"] = _choice("action", CANCEL_ACTIONS)
-        out["attempt"] = _regex("attempt", RE_ATTEMPT, required=False)
+        out["search_budget"] = _regex("search_budget", RE_INT, required=False)
+        if out["search_budget"] and not 20 <= int(out["search_budget"]) <= 5000:
+            raise InputError("search_budget must be 20..5000 force evaluations")
+        out["retry_failed"] = _choice("retry_failed", ("true", "false"), "false")
+        out["run_key"] = _regex("run_key", RE_RUN_KEY, required=False)
+        if out["operation"] == "resume" and not out["run_key"]:
+            raise InputError("resume needs the run key shown in the summary of the run to resume (e.g. gh123456)")
+        if out["operation"] != "resume" and out["run_key"]:
+            raise InputError("run_key is only used with operation=resume")
+        if out["operation"] == "run" and float(out["budget_usd"]) <= 0:
+            raise InputError("operation=run needs a positive budget (it authorizes paid execution)")
+        out["paid"] = "true" if out["operation"] != "dry-run" else "false"
+    elif kind == "control":
+        out["campaign"] = _choice("campaign", CAMPAIGNS, "pilot")
+        out["action"] = _choice("action", CONTROL_ACTIONS)
+        out["target"] = _get("target", required=False)
+        if out["target"] and not (RE_ATTEMPT.match(out["target"]) or RE_RUN_KEY.match(out["target"])):
+            raise InputError("target must be a run key (gh123...) or a 16-hex attempt id")
+        if out["action"] == "recover" and not RE_RUN_KEY.match(out["target"] or ""):
+            raise InputError("recover needs target = the run key to recover")
         word = CONFIRM_WORDS.get(out["action"])
         if word and _get("confirm", required=False) != word:
             raise InputError(f"type {word} in the confirmation field for action {out['action']}")
@@ -111,10 +134,7 @@ def validate(kind: str) -> dict:
             out["usd"] = _regex("usd", re.compile(r"^[0-9]{1,3}(\.[0-9]{1,4})?$"))
             out["period"] = _regex("period", RE_PERIOD)
     elif kind == "cpu":
-        out["model"] = _choice("model", MODELS)
-        out["head"] = _choice("head", HEADS, "none")
-        if (out["model"] == "mace-mh-1") != (out["head"] != "none"):
-            raise InputError("mace-mh-1 needs an explicit head; other models take head=none")
+        out["model"], out["head"] = _model_head()
         out["precision"] = _choice("precision", DTYPES)
     else:
         raise InputError(f"unknown input set {kind}")
@@ -131,98 +151,34 @@ def write_outputs(d: dict):
         sys.stdout.write(lines)
 
 
-def source_run(run_id: str, workflow: str, sha: str, repo: str, token: str, api=None) -> dict:
-    """Refuse artifacts from any run except a successful ``workflow_dispatch`` of ``workflow`` on ``main`` at ``sha``
-    in this repository (fork pull-request runs upload artifacts to the same repository and are rejected here)."""
-    if not RE_RUN.match(run_id):
-        raise InputError("bad run id")
-    if api is None:
-        def api(url):
-            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}",
-                                                       "Accept": "application/vnd.github+json"})
-            with urllib.request.urlopen(req, timeout=30) as r:  # nosec: fixed GitHub API host
-                return json.load(r)
-    run = api(f"https://api.github.com/repos/{repo}/actions/runs/{run_id}")
-    problems = []
-    if run.get("path") != f".github/workflows/{workflow}":
-        problems.append(f"run is {run.get('path')}, not {workflow}")
-    if run.get("event") != "workflow_dispatch":
-        problems.append(f"run event {run.get('event')} is not workflow_dispatch")
-    if run.get("head_branch") != "main":
-        problems.append("run is not on main")
-    if (run.get("head_repository") or {}).get("full_name") != repo or (run.get("repository") or {}).get("full_name") != repo:
-        problems.append("run is not from this repository")
-    if sha and run.get("head_sha") != sha:
-        problems.append(f"run commit {run.get('head_sha')} != current {sha}")
-    if run.get("conclusion") != "success":
-        problems.append(f"run conclusion {run.get('conclusion')}")
-    if problems:
-        raise InputError("; ".join(problems))
-    return {"run_id": run_id, "head_sha": run.get("head_sha"), "actor": (run.get("actor") or {}).get("login")}
-
-
-EVIDENCE_PREFIXES = {"bench-execute-": "bench-execute.yml", "bench-ledger-": "bench-cancel.yml",
-                     "bench-results-": "bench-retrieve.yml"}
-
-
-def ledger_evidence(repo: str, token: str, campaign: str, out_dir: str, api=None, download=None, limit: int = 30,
-                    verify_run=None) -> dict:
-    """Largest expenditure ledger found in this repository's recent workflow artifacts (GitHub-side evidence that a
-    campaign has begun, independent of Modal storage). Only artifacts of successful-or-failed ``workflow_dispatch``
-    runs of the benchmark workflows on ``main`` in this repository are read; files are parsed as JSON only."""
-    import io  # pylint: disable=import-outside-toplevel
-    import zipfile  # pylint: disable=import-outside-toplevel
-    if api is None or download is None:
-        def _req(url, raw=False):
-            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}",
-                                                       "Accept": "application/vnd.github+json"})
-            with urllib.request.urlopen(req, timeout=60) as r:  # nosec: fixed GitHub API host
-                return r.read() if raw else json.load(r)
-        api = api or _req
-        download = download or (lambda url: _req(url, raw=True))
-    if verify_run is None:
-        def verify_run(run_id, wf):
-            run = api(f"https://api.github.com/repos/{repo}/actions/runs/{run_id}")
-            return (run.get("path") == f".github/workflows/{wf}" and run.get("event") == "workflow_dispatch"
-                    and run.get("head_branch") == "main"
-                    and (run.get("head_repository") or {}).get("full_name") == repo)
-    arts = api(f"https://api.github.com/repos/{repo}/actions/artifacts?per_page=100").get("artifacts", [])
-    best = {"events": [], "artifact": None}
-    n_checked = 0
-    for a in sorted(arts, key=lambda x: x.get("created_at", ""), reverse=True):
-        wf = next((w for p, w in EVIDENCE_PREFIXES.items() if a.get("name", "").startswith(p)), None)
-        if wf is None or a.get("expired") or n_checked >= limit:
-            continue
-        run_id = (a.get("workflow_run") or {}).get("id")
-        if not run_id or not verify_run(run_id, wf):
-            continue  # e.g. an artifact uploaded by a fork pull-request run: ignored
-        n_checked += 1
-        with zipfile.ZipFile(io.BytesIO(download(a["archive_download_url"]))) as z:
-            for name in z.namelist():
-                if not name.endswith("ledger_events.json"):
-                    continue
-                try:
-                    ev = json.loads(z.read(name))
-                except ValueError:
-                    continue
-                camp = next((e.get("campaign") for e in ev if isinstance(e, dict) and e.get("type") == "campaign"), None)
-                if camp == campaign and len(ev) > len(best["events"]):
-                    best = {"events": ev, "artifact": a["name"]}
-    os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, "ledger_events.json"), "w", encoding="utf-8") as f:
-        json.dump(best["events"], f)
-    return {"prior_events": len(best["events"]), "artifact": best["artifact"], "checked": n_checked}
-
-
+# ------------------------------------------------------------------ credential hygiene
+SECRET_ENV = ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "GITHUB_TOKEN", "GH_TOKEN")
 SECRET_PATTERNS = [re.compile(p) for p in (r"\bak-[A-Za-z0-9]{16,}", r"\bas-[A-Za-z0-9]{16,}", r"ghp_[A-Za-z0-9]{20,}",
-                                           r"github_pat_[A-Za-z0-9_]{20,}", r"MODAL_TOKEN_(ID|SECRET)\s*[=:]\s*\S",
-                                           r"(?i)authorization:\s*(bearer|token)\s+\S")]
+                                           r"ghs_[A-Za-z0-9]{20,}", r"github_pat_[A-Za-z0-9_]{20,}",
+                                           r"MODAL_TOKEN_(ID|SECRET)\s*[=:]\s*\S",
+                                           r"(?i)authorization:\s*(bearer|token)\s+\S",
+                                           r"(?i)[?&](sig|se|sv|sp|skoid|sktid)=[^&\s\"']+")]
+RE_URL_QUERY = re.compile(r"(https?://[^\s?\"'<>]+)\?[^\s\"'<>]*")
+
+
+def _secret_values():
+    return [os.environ[k] for k in SECRET_ENV if len(os.environ.get(k, "")) >= 8]
+
+
+def redact(text) -> str:
+    """Remove credential values, token patterns and URL query strings (signed URLs) from ``text``."""
+    s = str(text)
+    for v in _secret_values():
+        s = s.replace(v, "***")
+    s = RE_URL_QUERY.sub(r"\1?[redacted]", s)
+    for rx in SECRET_PATTERNS:
+        s = rx.sub("***", s)
+    return s
 
 
 def scan(paths) -> list:
     """Files (never the matched text) that contain a credential value from the environment or a token pattern."""
-    secrets = [os.environ[k].encode() for k in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "GITHUB_TOKEN", "GH_TOKEN")
-               if len(os.environ.get(k, "")) >= 8]
+    secrets = [v.encode() for v in _secret_values()]
     hits = []
     for root in paths:
         for dp, _, fs in os.walk(root):
@@ -235,6 +191,7 @@ def scan(paths) -> list:
                     with open(p, "rb") as f:
                         data = f.read()
                 except OSError:
+                    hits.append((p, "unreadable file cannot be verified"))
                     continue
                 if any(s in data for s in secrets):
                     hits.append((p, "contains a credential value from the environment"))
@@ -245,26 +202,212 @@ def scan(paths) -> list:
     return hits
 
 
+# ------------------------------------------------------------------ GitHub API client (credential-scoped)
+API_HOST = "api.github.com"
+SIGNED_HOST_SUFFIXES = (".blob.core.windows.net", ".actions.githubusercontent.com")
+MAX_ARCHIVE_BYTES = 50 * 2**20
+
+
+class EvidenceError(RuntimeError):
+    """``kind``: auth | missing | expired | corrupt | network | redirect. Messages never contain URLs' queries."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(f"{kind}: {message}")
+        self.kind = kind
+
+
+def safe_url(url: str) -> str:
+    p = urllib.parse.urlsplit(url)
+    return f"{p.scheme}://{p.hostname}{p.path}" + ("?[redacted]" if p.query else "")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401  pylint: disable=too-many-arguments
+        return None  # surface 3xx to the caller instead of following it with the original headers
+
+
+def urllib_send(url: str, headers: dict, timeout: float = 60.0, max_bytes: int = MAX_ARCHIVE_BYTES):
+    """One HTTP GET, redirects **not** followed. Returns ``(status, lower-cased headers, body)``; raises
+    ``ConnectionError`` for transport failures."""
+    opener = urllib.request.build_opener(_NoRedirect)
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with opener.open(req, timeout=timeout) as r:  # nosec: URL validated by GitHubClient
+            body = r.read(max_bytes + 1)
+            return r.status, {k.lower(): v for k, v in r.headers.items()}, body
+    except urllib.error.HTTPError as e:
+        hdrs = {k.lower(): v for k, v in (e.headers or {}).items()}
+        e.close()
+        return e.code, hdrs, b""
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise ConnectionError(type(e).__name__) from None
+
+
+class GitHubClient:
+    """GET-only client: ``Authorization`` is sent to ``https://api.github.com`` only; redirects are followed manually
+    (at most 3) to HTTPS hosts on the signed-storage allowlist, without credentials. Transient failures (transport
+    errors, 429, 5xx) are retried a bounded number of times with exponential back-off."""
+
+    def __init__(self, token: str, send=urllib_send, sleep=time.sleep, retries: int = 3):
+        self.token, self.send, self.sleep, self.retries = token, send, sleep, retries
+
+    def _check_target(self, url: str) -> bool:
+        p = urllib.parse.urlsplit(url)
+        if p.scheme != "https" or not p.hostname:
+            raise EvidenceError("redirect", f"refusing non-HTTPS URL {safe_url(url)}")
+        if p.hostname == API_HOST and p.port in (None, 443):
+            return True
+        if p.hostname.endswith(SIGNED_HOST_SUFFIXES) and p.port in (None, 443) and not p.username:
+            return False
+        raise EvidenceError("redirect", f"redirect to unexpected host {p.hostname}")
+
+    def _send(self, url, headers):
+        delay = 2.0
+        for attempt in range(self.retries + 1):
+            try:
+                status, hdrs, body = self.send(url, headers)
+            except ConnectionError as e:
+                if attempt == self.retries:
+                    raise EvidenceError("network", f"{safe_url(url)}: {e} after {attempt + 1} attempts") from None
+            else:
+                if status not in (429, 500, 502, 503, 504) or attempt == self.retries:
+                    return status, hdrs, body
+            self.sleep(delay)
+            delay *= 2
+        raise AssertionError("unreachable")
+
+    def get(self, url: str) -> bytes:
+        for _ in range(4):
+            trusted = self._check_target(url)
+            headers = {"Accept": "application/vnd.github+json", "User-Agent": "gg-benchmark",
+                       "X-GitHub-Api-Version": "2022-11-28"}
+            if trusted:
+                headers["Authorization"] = f"Bearer {self.token}"
+            status, hdrs, body = self._send(url, headers)
+            if status in (301, 302, 303, 307, 308):
+                if not hdrs.get("location"):
+                    raise EvidenceError("redirect", f"{status} without Location from {safe_url(url)}")
+                url = urllib.parse.urljoin(url, hdrs["location"])
+                continue
+            if status == 200:
+                if len(body) > MAX_ARCHIVE_BYTES:
+                    raise EvidenceError("corrupt", f"{safe_url(url)}: response larger than {MAX_ARCHIVE_BYTES} bytes")
+                return body
+            if status in (401, 403) and trusted:
+                raise EvidenceError("auth", f"GitHub API refused the token ({status}) for {safe_url(url)}")
+            if status in (401, 403):
+                raise EvidenceError("expired", f"signed download URL rejected ({status}); it may have expired")
+            if status == 404:
+                raise EvidenceError("missing", f"{safe_url(url)} not found")
+            if status == 410:
+                raise EvidenceError("expired", f"{safe_url(url)} has expired")
+            raise EvidenceError("network", f"HTTP {status} from {safe_url(url)}")
+        raise EvidenceError("redirect", "too many redirects")
+
+    def json(self, url: str):
+        try:
+            return json.loads(self.get(url))
+        except ValueError as exc:
+            raise EvidenceError("corrupt", f"{safe_url(url)}: invalid JSON") from exc
+
+
+# ------------------------------------------------------------------ ledger evidence from earlier runs' artifacts
+# artifact name prefix -> workflows allowed to have produced it (legacy workflows are kept: their artifacts hold the
+# campaign's earliest history)
+EVIDENCE_SOURCES = {"bench-ledger-": ("benchmark.yml", "bench-control.yml", "bench-cancel.yml"),
+                    "bench-execute-": ("bench-execute.yml",),
+                    "bench-results-": ("bench-retrieve.yml",)}
+
+
+def _run_trusted(client, repo, run_id, workflows, cache) -> bool:
+    if run_id not in cache:
+        run = client.json(f"https://{API_HOST}/repos/{repo}/actions/runs/{int(run_id)}")
+        cache[run_id] = (run.get("event") == "workflow_dispatch" and run.get("head_branch") == "main"
+                         and (run.get("head_repository") or {}).get("full_name") == repo
+                         and (run.get("repository") or {}).get("full_name") == repo
+                         and run.get("path", "").removeprefix(".github/workflows/"))
+    return cache[run_id] in workflows
+
+
+def _ledger_from_zip(data: bytes, campaign: str):
+    from benchmarks.cloud.budget import validate_events  # pylint: disable=import-outside-toplevel
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = [n for n in z.namelist() if n.rsplit("/", 1)[-1] == "ledger_events.json"]
+            if not names:
+                return None
+            ev = json.loads(z.read(names[0]))
+    except (zipfile.BadZipFile, ValueError, KeyError) as exc:
+        raise EvidenceError("corrupt", f"archive unreadable ({type(exc).__name__})") from exc
+    try:
+        validate_events(ev)
+    except ValueError as exc:
+        raise EvidenceError("corrupt", str(exc)) from exc
+    camp = next((e.get("campaign") for e in ev if e["type"] == "campaign"), None)
+    return ev if camp == campaign else None
+
+
+def collect_evidence(repo: str, campaign: str, client: GitHubClient, max_pages: int = 20) -> dict:
+    """Longest ledger history found in trusted artifacts, checked for consistency across *all* of them.
+
+    Returns ``{"status", "events", "checkpoint", "sources", "problems"}``; ``status`` is
+
+    * ``ok``         every readable trusted copy is a prefix of the longest one (or none exists);
+    * ``divergent``  two copies disagree on history (digest mismatch): never resolved automatically;
+    * ``incomplete`` a trusted, unexpired copy could not be read or is corrupt: the longest history is uncertain.
+
+    Raises :class:`EvidenceError` (``auth`` / ``network``) when the artifact listing itself is unavailable. Expired or
+    deleted artifacts are reported but are not an error (retention is limited; later runs carry later copies)."""
+    from benchmarks.cloud.budget import chain_digest, checkpoint  # pylint: disable=import-outside-toplevel
+    arts = []
+    for page in range(1, max_pages + 1):
+        got = client.json(f"https://{API_HOST}/repos/{repo}/actions/artifacts?per_page=100&page={page}")
+        arts += got.get("artifacts", [])
+        if len(got.get("artifacts", [])) < 100:
+            break
+    else:
+        raise EvidenceError("network", f"more than {100 * max_pages} artifacts: listing incomplete")
+    cands, problems, sources, cache = [], [], [], {}
+    for a in sorted(arts, key=lambda x: x.get("created_at", ""), reverse=True):
+        name = str(a.get("name", ""))
+        wfs = next((w for p, w in EVIDENCE_SOURCES.items() if name.startswith(p)), None)
+        run_id = (a.get("workflow_run") or {}).get("id")
+        if wfs is None or not run_id:
+            continue
+        if not _run_trusted(client, repo, run_id, wfs, cache):
+            continue  # e.g. uploaded by a fork pull-request run or another workflow: ignored
+        if a.get("expired"):
+            problems.append(f"{name}: expired (informational)")
+            continue
+        try:
+            ev = _ledger_from_zip(client.get(a["archive_download_url"]), campaign)
+        except EvidenceError as exc:
+            if exc.kind in ("auth", "network"):
+                raise
+            problems.append(f"{name}: {exc}")
+            if exc.kind == "corrupt" or exc.kind == "expired" and not a.get("expired"):
+                cands.append(None)
+            continue
+        if ev:
+            cands.append(ev)
+            sources.append({"artifact": name, "run_id": run_id, "n_events": len(ev)})
+    good = [c for c in cands if c is not None]
+    longest = max(good, key=len, default=[])
+    status = "incomplete" if None in cands else "ok"
+    for c in good:
+        if chain_digest(longest, len(c)) != chain_digest(c):
+            status = "divergent"
+            problems.append("artifact ledgers disagree on recorded history (digest mismatch)")
+            break
+    return {"status": status, "events": longest, "checkpoint": checkpoint(longest) if longest else None,
+            "sources": sources, "problems": problems}
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
-        if argv[:1] == ["inputs"]:
+        if argv[:1] == ["inputs"] and len(argv) == 2:
             write_outputs(validate(argv[1]))
-        elif argv[:1] == ["source-run"]:
-            args = dict(zip(argv[1::2], argv[2::2]))
-            sha = "" if args.get("--any-sha") == "yes" else os.environ.get("GITHUB_SHA", "")
-            info = source_run(args["--run-id"], args["--workflow"], sha,
-                              os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"])
-            print(f"source run verified: {info['run_id']} at {info['head_sha']} by {info['actor']}")
-        elif argv[:1] == ["ledger-evidence"]:
-            args = dict(zip(argv[1::2], argv[2::2]))
-            if args.get("--campaign") not in CAMPAIGNS:
-                raise InputError("bad campaign")
-            info = ledger_evidence(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"], args["--campaign"],
-                                   args["--out"])
-            print(f"GitHub-side ledger evidence: {info['prior_events']} events (artifact {info['artifact']}, "
-                  f"{info['checked']} trusted artifacts checked)")
-            write_outputs({"prior_events": info["prior_events"]})
         elif argv[:1] == ["scan"]:
             hits = scan(argv[1:])
             for p, why in hits:
@@ -274,7 +417,7 @@ def main(argv=None):
             print(__doc__)
             return 2
     except InputError as exc:
-        print(f"::error::{exc}")
+        print(f"::error::{redact(exc)}")
         return 2
     return 0
 

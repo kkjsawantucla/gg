@@ -10,6 +10,6 @@ Generated offline with `benchmarks.cloud.manifest.plan_from_inputs` (MACE-MP-0 s
 
 Refusal example (placement with $0.50): `no complete experimental block set fits $0.50: the minimum (2 paired seed(s), all methods) reserves $1.8562`
 
-* Stage 1 is executable as planned only at the commit recorded in it (`git_commit`); re-plan with the *Bench 1* workflow at the current `main` before executing.
+* Stage 1 is executable as planned only at the commit recorded in it (`git_commit`); the *gg — Run Benchmark* workflow always re-plans at the current `main`.
 * Stages 2 and 3 are **illustrative**: they use a hypothetical GPU throughput. The planner refuses to size them without the measured `throughput.json` from stage 1 (assumed GPU performance is never used for sizing).
 * Reserved amounts assume every relaxation runs to its 300-step limit and one paid provider retry per batch. On CPU, MACE-MP-0 small relaxations of the start structures took 9 (OH) and 44 (formate) steps, so actual cost is expected well below the reservation. Rates: `benchmarks/cloud/budget.py` (verify at modal.com/pricing).
