@@ -58,5 +58,5 @@ calculator and ``n_prefiltered`` the proposals discarded before relaxation.
 Stagnation options
 ------------------
 The opt-in ``stagnation`` block (see :doc:`GCBH`) acts after ``steps`` steps without a new best: ``restart`` (default true)
-jumps to a low-Omega archived minimum, ``temp_boost`` multiplies the temperature (capped by ``max_temp``), and ``rattle_scale``
+jumps to a low-Omega remembered minimum, ``temp_boost`` multiplies the temperature (capped by ``max_temp``), and ``rattle_scale``
 multiplies ``stdev`` of modifiers that have one (``Rattle``) while the search is stagnating.

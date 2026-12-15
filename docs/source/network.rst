@@ -111,12 +111,16 @@ Configuration (``gg explore input.yaml``) — see :mod:`gg.cli_network` for all 
 Shared memory for GCBH and populations
 --------------------------------------
 
-``network: configurations.sqlite`` (or ``{database, run, walker, equivalence}``) in a GCBH input,
-or ``PopulationConfig(network=...)``, records every proposal outcome of every walker into one
-network. Recording never changes acceptance decisions (tested: identical trajectories with and
-without a network). The walker's current state follows accepted moves; checkpoint restarts replay
-idempotently. In 0.8 each walker's checkpoint-synchronised ``MinimaArchive`` remains the
-pre-relaxation visited filter; the network is the shared, cross-run record (see limitations).
+Every GCBH run stores its structures in a network (default ``network.sqlite``; ``network:
+configurations.sqlite`` or ``{database, run, walker, equivalence}`` to share one database; populations
+use ``PopulationConfig(network=...)``, default ``network.sqlite`` in the pool directory). There is no
+separate minima archive: a walker's :class:`~gg.memory.SearchMemory` is the subset of network events
+written by its run and walker. It provides the pre-relaxation visited filter (with the run's
+``graph_method`` and ``geometry`` criteria, which are search criteria independent of the network's own
+deduplication), ``new_minimum`` / ``novelty`` rewards, stagnation restarts, ``gg status`` / ``gg export``
+and phase diagrams. Population walkers sharing visited structures read the pool's records up to the
+event id of the last barrier. The walker's current state follows accepted moves; restarts are cut
+back to the checkpoint's record count and replay idempotently.
 
 Thermodynamics
 --------------
@@ -187,6 +191,4 @@ Limitations and interpretation
   report such flips as formed/broken bonds.
 * ``complete`` refers to the discrete model defined by the grammar, the depth limit and the
   equivalence criterion, never to the continuous configuration space.
-* Each GCBH walker keeps its ``MinimaArchive`` (checkpoint-consistent visited filter) in addition to
-  the network; merging the two is planned.
 * The examples use EMT or a synthetic bond model; their energies are not physical predictions.

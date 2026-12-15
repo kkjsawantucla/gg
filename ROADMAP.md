@@ -5,11 +5,11 @@
 Implemented: unified connectivity policy; periodic graph equivalence (quotient / periodic-graph / geometric);
 atom-identity levels and namespaces; composable grammar with versioned rule libraries; SQLite configuration-space
 network shared by GCBH, populations and exploration; periodic graph differences; bounded resumable exploration;
-thermodynamic re-ranking; computational budgets; analysis and CLI. See `docs/source/network.rst`.
+thermodynamic re-ranking; computational budgets; analysis and CLI. The minima archive is merged into the
+network: each walker's search memory (`gg.memory`) is a view of the network. See `docs/source/network.rst`.
 
 Next (not started):
 
-* Merge each walker's `MinimaArchive` visited filter into the network (one structural memory).
 * Search policies on the network: MCTS / progressive widening, network-guided and uncertainty-aware
   selection, adaptive effort allocation; multi-fidelity verification, MLIP ensembles, DFT refinement
   through the `Evaluator` interface.

@@ -79,24 +79,3 @@ def test_no_hidden_uniqueness_cutoff():
     a = Atoms("H2", positions=[[0, 0, 0], [1.5, 0, 0]], cell=[10] * 3)
     assert connectivity_graph(a, max_bond=2.0, max_bond_ratio=0).number_of_edges() == 1
     assert structure_graph(a, max_bond=2.0, max_bond_ratio=0).number_of_edges() == 1
-
-
-def test_archive_fingerprints_from_older_graph_version_are_recomputed(tmp_path):
-    import json
-    from gg.archive import MinimaArchive
-
-    atoms = _cluster()
-    make = lambda a: atoms_to_graph(a, max_bond=2.0)  # noqa: E731
-    params = {"max_bond": 2.0, "max_bond_ratio": 0, "method": "fullgraph", "depth": 3, "check_graphs": True}
-    base = str(tmp_path / "minima")
-    arch = MinimaArchive(base, make, params)
-    arch.add(atoms, step=0, energy=0.0)
-    arch.close()
-    header = json.loads(open(base + ".jsonl").readline())
-    assert header["graph"]["graph_version"] == GRAPH_VERSION
-    # a header without the current graph_version: stored fingerprints must not be trusted
-    lines = open(base + ".jsonl").read().splitlines()
-    old = json.loads(lines[0]); old["graph"].pop("graph_version")
-    open(base + ".jsonl", "w").write("\n".join([json.dumps(old)] + lines[1:]) + "\n")
-    ro = MinimaArchive.open_readonly(base, make, params)
-    assert ro._stored_fp_valid is False

@@ -70,12 +70,13 @@ def test_pool_inprocess_equals_processes_and_resume(tmp_path):
     assert events(c2) == events(a)
 
 
-def test_shared_archive_prefilters_other_walkers_minima(tmp_path):
+def test_shared_network_prefilters_other_walkers_minima(tmp_path):
     cfg = PopulationConfig(n_walkers=3, epoch_evals=40, seed=1, share_visited=True)
     pool = Population(factory, str(tmp_path / "p"), cfg)
     pool.run(500)
     s = pool.summary()
-    assert s["n_prefiltered"] > 0 and os.path.exists(str(tmp_path / "p" / "shared.jsonl"))
+    assert s["n_prefiltered"] > 0 and pool.shared_upto is not None
+    assert os.path.exists(str(tmp_path / "p" / "network.sqlite"))
     assert s["total_evals"] == s["n_evals"] + s["init_evals"]
     best = pool.best()
     assert best is not None and np.isfinite(best[0])

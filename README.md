@@ -69,6 +69,8 @@ A complete, runnable version is in `examples/tutorial/`. Everything works offlin
   inverse, relax boundaries, hierarchical reuse; versioned, hashed, parameterised rules and bundled rule libraries.
 * **Persistent network** (`gg.network`, SQLite): states, physical energies, transformation events with full provenance,
   layered deduplication, idempotent multi-process writes; shared by GCBH, population walkers and exploration.
+  It replaces the minima archive: each walker's search memory (`gg.memory`, visited filter, novelty, records) is
+  a view of the network (`network.sqlite` in the run directory by default).
 * **Graph differences** (`gg.diff`), **bounded exploration** (`gg.explore`: BFS/DFS/best-first/grand-potential, exact
   enumeration reporting, resume), **thermodynamic re-ranking** (`gg.thermo`), **budgets** (`gg.budget`), **analysis**
   (`gg.analysis`) and the CLI commands `gg grammar`, `gg explore`, `gg network`.

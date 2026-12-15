@@ -29,7 +29,8 @@ from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 from gg.crossover import CutSplice
 from gg.descriptors import sorted_distance_descriptor, sorted_distance_metric
-from gg.archive import MinimaArchive
+from gg.memory import SearchMemory
+from gg.network import Network
 from gg.modifiers import Add, Remove, Replace, Rattle
 from gg.population import Population, PopulationConfig, PopulationWalker
 from gg.predefined_sites import FlexibleSites
@@ -121,16 +122,15 @@ def one(job):
         # post-hoc clustering of every relaxed minimum of every walker (sorted distances, 0.3 A, per composition)
         reps, cluster_of = [], []
         omegas = []
-        for i in range(n):
-            arch = MinimaArchive.open_readonly(os.path.join(pool.pool_dir, f"walker_{i}", "minima"))
-            for r in arch.records:
-                if r.get("omega") is None:
-                    continue
-                d = sorted_distance_descriptor(arch.read_structure(r["structure"]), 4.0)
-                hit = next((k for k, (f, dd) in enumerate(reps) if f == r["formula"] and sorted_distance_metric(d, dd, 4.0) <= 0.3), None)
-                if hit is None:
-                    reps.append((r["formula"], d)); hit = len(reps) - 1
-                cluster_of.append(hit); omegas.append(r["omega"])
+        arch = SearchMemory(Network(pool.network_path, readonly=True))  # every walker's records
+        for r in arch.records:
+            if r.get("omega") is None:
+                continue
+            d = sorted_distance_descriptor(arch.read_structure(r["structure"]), 4.0)
+            hit = next((k for k, (f, dd) in enumerate(reps) if f == r["formula"] and sorted_distance_metric(d, dd, 4.0) <= 0.3), None)
+            if hit is None:
+                reps.append((r["formula"], d)); hit = len(reps) - 1
+            cluster_of.append(hit); omegas.append(r["omega"])
         s = pool.summary()
         return {"system": system, "arm": arm, "seed": seed, "budget": budget, "wall": wall,
                 "events": [[e["g"], e["omega"], e["formula"], e["modifier"], bool(e["accepted"]), e["walker"]] for e in ev],

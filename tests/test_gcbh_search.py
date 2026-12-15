@@ -53,7 +53,7 @@ def make(config=CONFIG, restart=False, optimizer=BFGS, modifiers=("add", "remove
 
 def fingerprint(bh):
     return (bh.c["nsteps"], round(bh.c["fe"], 10), round(bh.c["fe_min"], 10), round(bh.c["temp"], 10),
-            tuple(np.round(bh.atoms.positions, 8).ravel()), len(bh.archive), bh.c["no_impr_step"],
+            tuple(np.round(bh.atoms.positions, 8).ravel()), len(bh.memory), bh.c["no_impr_step"],
             tuple(sorted((k, round(v, 10)) for k, v in bh.c["mod_weights"].items())),
             bh.rng.bit_generator.state["state"]["state"])
 
@@ -125,12 +125,12 @@ def test_non_finite_energy_is_invalid_and_never_enters_the_archive(workdir):
 
 def test_failed_candidates_do_not_touch_archives_or_graph_set(workdir):
     bh = make(CONFIG, modifiers=("add",))
-    n_graphs, n_lm, n_traj = len(bh.archive), bh.c["n_lm"], bh.c["n_traj"]
+    n_graphs, n_lm, n_traj = len(bh.memory), bh.c["n_lm"], bh.c["n_traj"]
     bh.optimizer = type("Never", (BFGS,), {"run": lambda self, fmax=None, steps=None: False})
     with pytest.raises(RuntimeError, match="does not find a good structure"):
         bh.run(steps=1, maximum_trial=3)
     assert bh.c["n_failed"] == 3 and len(bh.c["failures"]) == 3
-    assert (len(bh.archive), bh.c["n_lm"], bh.c["n_traj"]) == (n_graphs, n_lm, n_traj)
+    assert (len(bh.memory), bh.c["n_lm"], bh.c["n_traj"]) == (n_graphs, n_lm, n_traj)
     assert len(read("local_minima.traj", ":")) == n_lm
     # the structural class that "failed" is still proposable: nothing was marked visited
     bh.optimizer = BFGS

@@ -393,24 +393,22 @@ def _finish_entries(entries_by_stoich, reference, skipped):
     return entries
 
 
-def get_entries_from_archive(
+def get_entries_from_network(
     n1: str,
     n2: str,
-    archive_path="minima",
+    network_path="network.sqlite",
     mu_path="./input.yaml",
     reference=None,
     vib_corrections=None,
     normalize_by: str = "area",
     area_plane: str = "xy",
 ):
-    """Same entries as :func:`get_entries_from_folders`, read from the minima archive written by
-    ``Gcbh`` (``minima.jsonl`` / ``minima.traj``) instead of walking calculation folders.
-
-    Only converged minima with a finite grand potential are in the archive, so no further status
-    filtering is needed.
+    """Same entries as :func:`get_entries_from_folders`, read from the search records (relaxed
+    minima with energies) in the network written by ``Gcbh`` instead of walking calculation folders.
     """
-    # imported here: archive pulls in the graph code, which phase diagrams otherwise do not need
-    from gg.archive import MinimaArchive  # pylint: disable=import-outside-toplevel
+    # imported here: the network pulls in the graph code, which phase diagrams otherwise do not need
+    from gg.memory import SearchMemory  # pylint: disable=import-outside-toplevel
+    from gg.network import Network  # pylint: disable=import-outside-toplevel
 
     mu = read_chemical_potential(mu_path)
     fixed = read_substrate_elements(mu_path)
@@ -418,7 +416,7 @@ def get_entries_from_archive(
     normalize_key = normalize_by.lower()
     if normalize_key not in {"area", "atoms"}:
         raise ValueError('normalize_by must be either "area" or "atoms".')
-    archive = MinimaArchive.open_readonly(archive_path)
+    archive = SearchMemory(Network(network_path, readonly=True))
     entries_by_stoich, skipped = {}, {}
     for record in archive.records:
         if record.get("energy") is None or not np.isfinite(record["energy"]):
@@ -542,7 +540,7 @@ def plot_phase_diagram_from_run(
     area_plane: Optional[str] = "xy",
     reference: Optional[float] = None,
     max_fmax: Optional[float] = None,
-    archive: Optional[str] = None,
+    network: Optional[str] = None,
 ):
     """
     Generate and plot a phase diagram from relaxed structures.
@@ -568,8 +566,8 @@ def plot_phase_diagram_from_run(
         area_plane (str, optional): Plane for area normalization, default "xy".
         reference (float, optional): Energy of an extra reference phase (0.0 is valid).
         max_fmax (float, optional): Skip folders whose log reports a larger final fmax.
-        archive (str, optional): Base name of a minima archive (e.g. ``"minima"``): read the
-            minima from it instead of walking ``base_folders``.
+        network (str, optional): network database of the run (e.g. ``"network.sqlite"``): read
+            the minima from it instead of walking ``base_folders``.
 
     Returns:
         None: Saves phase diagram plot and entries JSON file
@@ -591,9 +589,9 @@ def plot_phase_diagram_from_run(
     if read_from_file and os.path.isfile(read_from_file):
         print(f"Reading from {read_from_file}")
         entries = load_entries(read_from_file)
-    elif archive:
-        entries = get_entries_from_archive(
-            n1, n2, archive_path=archive, mu_path=mu_path, reference=reference,
+    elif network:
+        entries = get_entries_from_network(
+            n1, n2, network_path=network, mu_path=mu_path, reference=reference,
             vib_corrections=vib_corrections, normalize_by=normalize_by, area_plane=area_plane,
         )
         save_entries(entries, os.path.join("./", f"entries_{n1}_{n2}.json"))

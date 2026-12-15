@@ -60,7 +60,7 @@ from gg.periodic import FINGERPRINT_VERSION, PeriodicGraph, basis_change, finger
     structural_equivalence
 from gg.selection import ID_ARRAY, NAMESPACE_KEY
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 EQUIVALENCE_VERSION = "eq-1"
 METHODS = ("periodic_graph_geometry", "periodic_graph_descriptor", "periodic_graph")
 
@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS events (
     rule TEXT, rule_version TEXT, rule_hash TEXT, match TEXT, correspondence TEXT, mapping TEXT,
     composition_change TEXT, diff_candidate TEXT, diff_product TEXT, validation TEXT, trace TEXT,
     relax_status TEXT, accepted INTEGER, energy REAL, omega REAL, cost TEXT, run TEXT, walker TEXT,
-    step INTEGER, message TEXT, created REAL);
+    step INTEGER, message TEXT, info TEXT, created REAL);
 CREATE INDEX IF NOT EXISTS events_parent ON events (parent);
 CREATE INDEX IF NOT EXISTS events_product ON events (product);
 CREATE TABLE IF NOT EXISTS frontier (
@@ -366,12 +366,12 @@ class Network:
             raise ValueError(f"unknown event kind {kind!r}")
         cols = ["parent", "candidate", "product", "rule", "rule_version", "rule_hash", "match", "correspondence",
                 "mapping", "composition_change", "diff_candidate", "diff_product", "validation", "trace",
-                "relax_status", "accepted", "energy", "omega", "cost", "run", "walker", "step", "message"]
+                "relax_status", "accepted", "energy", "omega", "cost", "run", "walker", "step", "message", "info"]
         unknown = set(fields) - set(cols)
         if unknown:
             raise ValueError(f"unknown event fields {sorted(unknown)}")
         jsonish = {"match", "mapping", "composition_change", "diff_candidate", "diff_product", "validation",
-                   "trace", "cost"}
+                   "trace", "cost", "info"}
         vals = [(_j(fields.get(c)) if c in jsonish else fields.get(c)) for c in cols]
         if vals[cols.index("accepted")] is not None:
             vals[cols.index("accepted")] = int(bool(vals[cols.index("accepted")]))
@@ -395,12 +395,14 @@ class Network:
                               accepted: Optional[bool] = None, omega: Optional[float] = None, cost=None,
                               run: Optional[str] = None, walker: Optional[str] = None, step: Optional[int] = None,
                               key: Optional[str] = None, parent_atoms: Optional[Atoms] = None,
-                              validation=None, message: Optional[str] = None, n_force_calls=None) -> dict:
+                              validation=None, message: Optional[str] = None, n_force_calls=None,
+                              info: Optional[dict] = None) -> dict:
         """Record ``parent --rule--> candidate --relaxation--> product`` (module docstring).
 
         ``candidate`` None records a ``failure`` event (proposal produced no structure). ``product``
         None means the candidate was not relaxed (or relaxation failed: give ``relax_status``).
-        Graph differences use persistent atom identifiers when parent, candidate and product share
+        ``info``: search-specific record data (see :mod:`gg.memory`). Graph differences use
+        persistent atom identifiers when parent, candidate and product share
         an identity namespace; otherwise they are omitted and the correspondence is ``unknown``.
         """
         from gg.diff import graph_diff  # pylint: disable=import-outside-toplevel
@@ -408,9 +410,10 @@ class Network:
 
         if key is not None and self.has_event(key):  # idempotent replay: nothing is re-added
             row = self.db.execute("SELECT * FROM events WHERE key=?", (key,)).fetchone()
-            return {**_event(row), "replayed": True}
+            return {**_event(row), "event": row["id"], "replayed": True, "inserted": False,
+                    "candidate_new": False, "product_new": False}
         common = dict(rule=rule, rule_version=rule_version, rule_hash=rule_hash, match=match, trace=trace,
-                      run=run, walker=walker, step=step, cost=cost, validation=validation)
+                      run=run, walker=walker, step=step, cost=cost, validation=validation, info=info)
         if candidate is None:
             eid, _ = self.add_event("failure", key=key, parent=parent, message=message, **common)
             return {"event": eid, "kind": "failure"}
@@ -558,7 +561,8 @@ def _event(row) -> dict:
     if row is None:
         return None
     d = dict(row)
-    for k in ("match", "mapping", "composition_change", "diff_candidate", "diff_product", "validation", "trace", "cost"):
+    for k in ("match", "mapping", "composition_change", "diff_candidate", "diff_product", "validation", "trace", "cost",
+              "info"):
         if d.get(k):
             d[k] = json.loads(d[k])
     if d.get("accepted") is not None:

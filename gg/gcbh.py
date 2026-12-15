@@ -9,7 +9,7 @@ Scientific conventions (see docs "Scientific notes"):
   acceptance ratio reasonable). It is not the physical temperature of the reservoir; the latter
   enters only through the user-supplied chemical potentials (``physical_temperature`` is metadata).
 * A relaxation has an explicit outcome (:class:`OptResult`). Only ``converged`` results with a
-  finite energy and a valid geometry can enter the search, the minimum archive or a phase diagram.
+  finite energy and a valid geometry can enter the search, the network or a phase diagram.
 """
 
 import os
@@ -42,9 +42,10 @@ from gg.utils import (
     extract_final_energy_from_outlog,
 )
 from gg.validate import validate_run_config
+from gg.selection import ensure_ids
 from gg.identity import IdentityError, pack, restore_from_sidecar, transfer, write_sidecar
 from gg.utils_graph import atoms_to_graph
-from gg.archive import MinimaArchive
+from gg.memory import SearchMemory
 from gg.policies import Outcome, make_policy, EXPERIMENTAL
 from gg import __version__
 from gg.logo import logo
@@ -60,7 +61,7 @@ CHECKPOINT_VERSION = 2
 # re-read from the input file on restart.
 STATE_KEYS = (
     "energy", "fe", "fe_min", "no_impr_step", "nsteps", "mod_weights", "acc_hist",
-    "temp", "opt_on", "n_failed", "failures", "n_traj", "n_lm", "seed", "n_archive", "n_struct",
+    "temp", "opt_on", "n_failed", "failures", "n_traj", "n_lm", "seed", "n_memory", "net_run",
     "n_evals", "n_relax", "n_prefiltered", "policy_state", "n_restarts", "last_restart", "n_perturbed", "n_boosted", "net_state",
 )
 
@@ -137,10 +138,10 @@ DEFAULT_CONFIG = {
     # "uniform", or the experimental "ucb" / "thompson"
     "modifier_policy": "heuristic",
     "modifier_policy_params": {},
-    # geometry-aware uniqueness (see gg.archive / gg.descriptors); None: graph only (historical)
+    # geometry-aware uniqueness (see gg.memory / gg.descriptors); None: graph only
     "geometry": None,
     # stagnation handling (heuristic, opt-in): after ``steps`` steps without a new best,
-    # restart the walker from a low-Omega archived minimum that differs from the current
+    # restart the walker from a low-Omega remembered minimum that differs from the current
     # structure (``pool`` lowest minima, descriptor distance > ``min_distance`` A);
     # ``temp_boost`` multiplies the optimization temperature at each restart (capped by
     # ``max_temp``; it is NOT reset by an improvement, only by the adaptive temperature).
@@ -149,8 +150,9 @@ DEFAULT_CONFIG = {
     # ``no_impr_step >= steps`` (opt-in, Phase B; the factor is a pure function of the
     # checkpointed ``no_impr_step``, so no extra state is needed to restart).
     "stagnation": None,  # e.g. {steps: 15, pool: 8, min_distance: 0.3, temp_boost: 1.0, rattle_scale: 1.0}
-    # shared configuration-space network (gg.network): None, a database path, or
-    # {database, run, walker, equivalence}. Recording never changes acceptance decisions.
+    # configuration-space network (gg.network) that stores every structure and event of the run:
+    # a database path or {database, run, walker, equivalence}; default network.sqlite in the
+    # run directory. Several walkers / runs may share one database.
     "network": None,
     # declarative modifiers (see gg.config): a YAML file name or a mapping name -> spec;
     # ``selections`` are named atom selections usable by them (gg.selection)
@@ -237,6 +239,7 @@ class Gcbh(Dynamics):
         self.logfile.write(logo())
         self.logfile.flush()
         self.atoms.center()
+        ensure_ids(self.atoms)  # persistent atom identities: graph differences in the network
 
         # Read Config File if it exists
         self.c = copy.deepcopy(DEFAULT_CONFIG)
@@ -304,23 +307,16 @@ class Gcbh(Dynamics):
         n_lm = self.c["n_lm"] if loaded else None
         self.lm_trajectory = self._open_traj("local_minima.traj", atoms, n_lm)
         self.traj = self._open_traj(trajectory, atoms, n_traj)
-        # Archive of relaxed minima + indexed graph fingerprints (visited-structure filter)
-        self.archive = MinimaArchive(
-            "minima",
-            self._make_graph,
-            {
-                "max_bond": self.c["max_bond"],
-                "max_bond_ratio": self.c["max_bond_ratio"],
-                "method": self.c["graph_method"],
-                "depth": self.c["graph_depth"],
-                "check_graphs": self.c["check_graphs"],
-            },
-            geometry=self.c["geometry"],
-            n_records=self.c["n_archive"] if loaded else None,
-            n_structures=self.c["n_struct"] if loaded else None,
+        # every structure lives in the network; the search memory is this walker's view of it
+        # (records, visited-structure filter, novelty), cut back to the checkpoint on restart
+        self.network = self._open_network(self.c["network"], loaded)
+        self.memory = SearchMemory(
+            self.network, self._make_graph,
+            {"method": self.c["graph_method"], "depth": self.c["graph_depth"], "check_graphs": self.c["check_graphs"]},
+            geometry=self.c["geometry"], run=self._net_run, walker=self._net_walker,
+            n_records=self.c["n_memory"] if loaded else None,
         )
-        self._sync_archive_counts()
-        self.network = self._open_network(self.c["network"])
+        self.c["n_memory"] = len(self.memory)
 
         if loaded:
             self.logtxt(f'Starting a clean restart from {self.c["nsteps"]+1}')
@@ -362,8 +358,8 @@ class Gcbh(Dynamics):
                 "nsteps": 0,
                 "mod_weights": {},
                 "opt_on": -1,  # >=0 while a relaxation is running
-                "n_archive": None,  # records / structures of minima.jsonl|traj at the checkpoint
-                "n_struct": None,
+                "n_memory": None,  # search-memory records (network events) at the checkpoint
+                "net_run": None,  # network run id of this search
                 "n_failed": 0,
                 "failures": [],  # last diagnostics of failed/unconverged relaxations
                 "n_traj": 0,
@@ -381,18 +377,27 @@ class Gcbh(Dynamics):
         )
 
     # ------------------------------------------------------------------ network recording
-    def _open_network(self, spec):
-        """Open the shared :class:`gg.network.Network` (``network`` config), or None."""
-        if not spec:
-            return None
+    def _open_network(self, spec, loaded: bool = False):
+        """Open the run's :class:`gg.network.Network` (``network`` config; default
+        ``network.sqlite``). A fresh run whose run id already exists in the database gets a
+        suffix (``-2``, ``-3`` ...); a restart continues the run id stored in the checkpoint."""
         from gg.graph import ConnectivityPolicy  # pylint: disable=import-outside-toplevel
         from gg.network import Network  # pylint: disable=import-outside-toplevel
 
-        spec = {"database": spec} if isinstance(spec, str) else dict(spec)
-        self._net_run = str(spec.get("run", f"gcbh-{self.c['seed']}"))
+        spec = {"database": spec or "network.sqlite"} if not isinstance(spec, dict) else dict(spec)
         self._net_walker = str(spec.get("walker", "0"))
         policy = ConnectivityPolicy(self.c["max_bond_ratio"], self.c["max_bond"])
         net = Network(spec["database"], policy=policy, equivalence=spec.get("equivalence"))
+        if loaded and self.c.get("net_run"):
+            self._net_run = self.c["net_run"]
+        else:
+            base = str(spec.get("run", f"gcbh-{self.c['seed']}"))
+            taken = {r[0] for r in net.db.execute("SELECT DISTINCT run FROM events WHERE walker=?", (self._net_walker,))}
+            self._net_run, k = base, 1
+            while self._net_run in taken:
+                k += 1
+                self._net_run = f"{base}-{k}"
+        self.c["net_run"] = self._net_run
         net.run_record(self._net_run, "gcbh", config={k: self.c[k] for k in ("seed", "max_bond", "max_bond_ratio",
                                                                               "chemical_potential")})
         return net
@@ -410,23 +415,10 @@ class Gcbh(Dynamics):
         return {"rule": modifier_name, "rule_hash": prov.get("rule_hash"), "match": prov.get("match"),
                 "trace": prov.get("trace")}
 
-    def _net_initial(self, atoms, energy):
-        if self.network is None:
-            return
-        sid, _, _ = self.network.add_structure(atoms, "minimum" if energy is not None else "initial",
-                                               self._net_run, self._net_walker)
-        key = self._net_key("initial")
-        if energy is not None and not self.network.has_event(key):
-            self.network.add_evaluation(sid, energy, type(self.calc).__name__, run=self._net_run)
-        self.network.add_event("discovery", key=key, product=sid, energy=energy, run=self._net_run,
-                               walker=self._net_walker, step=self.c["nsteps"], message="initial structure")
-        self.c["net_state"] = sid
-
     def _net_proposal(self, modifier_name, candidate, product=None, energy=None, omega=None, accepted=None,
                       status=None, message=None, what="step", n_force_calls=None):
-        """Record one proposal outcome; returns the record (or None without a network)."""
-        if self.network is None:
-            return None
+        """Record a proposal outcome that is not a search-memory record (failures, visited
+        proposals, failed relaxations)."""
         parent = self._net_parent()
         rec = self.network.record_transformation(
             parent, candidate, product, energy=energy, calculator=type(self.calc).__name__, relax_status=status,
@@ -437,15 +429,18 @@ class Gcbh(Dynamics):
             self.c["net_state"] = rec["product"]
         return rec
 
-    def _sync_archive_counts(self):
-        self.c["n_archive"], self.c["n_struct"] = len(self.archive), self.archive.n_structures
-
-    def _archive_add(self, atoms, kind="minimum", **meta):
-        record = self.archive.add(
-            atoms, kind=kind, step=self.c["nsteps"], seed=self.c["seed"],
-            calculator=type(self.calc).__name__, gg=__version__, evals=self.c["n_evals"], **meta,
-        )
-        self._sync_archive_counts()
+    def _remember(self, atoms, kind="minimum", proposal=None, modifier=None, energy=None, omega=None,
+                  accepted=None, folder=None) -> dict:
+        """Write a search-memory record (:meth:`gg.memory.SearchMemory.add`) and return it."""
+        record = self.memory.add(
+            atoms, kind, proposal=proposal, parent=None if kind == "initial" else self._net_parent(), energy=energy,
+            omega=omega, accepted=accepted, step=self.c["nsteps"], calculator=type(self.calc).__name__,
+            provenance=self._net_provenance(modifier) if modifier else None,
+            n_force_calls=getattr(self, "_last_relax", (None,))[0] if kind == "minimum" else None,
+            seed=self.c["seed"], gg=__version__, evals=self.c["n_evals"], folder=folder)
+        self.c["n_memory"] = len(self.memory)
+        if accepted and record["structure"] is not None:
+            self.c["net_state"] = record["structure"]
         return record
 
     def _open_traj(self, path, atoms, n_keep):
@@ -480,7 +475,7 @@ class Gcbh(Dynamics):
         return description
 
     def dump(self, filename: str = None):
-        """Atomically write the complete restart state (counters, archive, RNG, weights, atoms)."""
+        """Atomically write the complete restart state (counters, memory count, RNG, weights, atoms)."""
         filename = filename or self.status_file
         for key, value in self.structure_modifiers.items():
             self.c["mod_weights"][key] = value.weight
@@ -752,6 +747,7 @@ class Gcbh(Dynamics):
         atoms.wrap()
         self.logtxt(f"Modifier '{name}' formula {atoms.get_chemical_formula()}")
         atoms = self.structure_modifiers[name].get_modified_atoms(atoms)
+        ensure_ids(atoms)  # atoms added by the modifier get identities in the parent's namespace
         atoms.wrap()
         atoms.center()
         atoms = sort_atoms(atoms)
@@ -775,8 +771,7 @@ class Gcbh(Dynamics):
             self.c["fe_min"] = self.c["fe"]
             self.c["energy"] = 0
             self.c["nsteps"] += 1
-            self._archive_add(self.atoms, kind="initial", energy=None, omega=None, accepted=True)
-            self._net_initial(self.atoms, None)
+            self._remember(self.atoms, kind="initial", accepted=True)
             self.traj.write(self.atoms, energy=0)
             self.lm_trajectory.write(self.atoms, energy=0, accept=1)
             self.c["n_traj"] += 1
@@ -798,11 +793,8 @@ class Gcbh(Dynamics):
         self.c["opt_on"] = -1
         self.c["nsteps"] += 1
         formula = self.atoms.get_chemical_formula()
-        self._archive_add(
-            self.atoms, kind="initial", energy=en, omega=self.c["fe"], accepted=True,
-            folder=os.path.join(self.opt_folder, "opt_0"),
-        )
-        self._net_initial(self.atoms, en)
+        self._remember(self.atoms, kind="initial", energy=en, omega=self.c["fe"], accepted=True,
+                       folder=os.path.join(self.opt_folder, "opt_0"))
         self.traj.write(self.atoms, energy=en)
         self.lm_trajectory.write(self.atoms, energy=en, accept=1)
         self.c["n_traj"] += 1
@@ -892,8 +884,7 @@ class Gcbh(Dynamics):
                         continue
 
                 self.logtxt(f"One structure found with modifier {modifier_name}")
-                candidate = newatoms.copy() if self.network is not None else None
-                self._net_candidate = candidate
+                self._candidate = newatoms.copy()  # unrelaxed proposal, recorded with its minimum
                 self.c["opt_on"] = self.c["nsteps"]
                 t_relax = perf_counter()
                 result = self._relax(newatoms)
@@ -902,7 +893,7 @@ class Gcbh(Dynamics):
                 self.c["n_relax"] += 1
                 if not result.ok:
                     self._record_failure(modifier_name, result)
-                    self._net_proposal(modifier_name, candidate, status=result.status, message=result.message,
+                    self._net_proposal(modifier_name, self._candidate, status=result.status, message=result.message,
                                        n_force_calls=self._last_relax[0])
                     self.policy.update(
                         modifier_name,
@@ -916,7 +907,7 @@ class Gcbh(Dynamics):
 
                 self.logtxt(f"Optimization Done with E = {result.energy:.2f}")
                 self.accepting_new_structures(
-                    result.atoms, modifier_name, result.energy, proposal=proposal, proposal_graph=proposal_graph
+                    result.atoms, modifier_name, result.energy, proposal=proposal
                 )
                 self.c["opt_on"] = -1  # switch off the optimization status
                 self.c["nsteps"] += 1
@@ -934,7 +925,7 @@ class Gcbh(Dynamics):
         """Stagnation handling (``stagnation`` config): jump to a different low-Omega minimum.
 
         This is a heuristic search move, not a sampling move: it breaks detailed balance on
-        purpose. Candidates are the ``pool`` lowest-Omega relaxed minima of the archive whose
+        purpose. Candidates are the ``pool`` lowest-Omega relaxed minima of the search memory whose
         sorted-distance descriptor differs from the current structure by more than
         ``min_distance`` (a different composition always qualifies); one is drawn uniformly."""
         cfg = self.c["stagnation"]
@@ -951,18 +942,18 @@ class Gcbh(Dynamics):
         from gg.descriptors import sorted_distance_descriptor, sorted_distance_metric
 
         here = sorted_distance_descriptor(self.atoms, 4.0)
-        recs = [r for r in self.archive.records if r.get("omega") is not None and r.get("kind") != "candidate"]
+        recs = [r for r in self.memory.records if r.get("omega") is not None and r.get("kind") != "candidate"]
         recs.sort(key=lambda r: r["omega"])
         far = []
         for r in recs[: cfg.get("pool", 8)]:
-            other = self.archive.read_structure(r["structure"])
+            other = self.memory.read_structure(r["structure"])
             if sorted_distance_metric(here, sorted_distance_descriptor(other, 4.0)) > cfg.get("min_distance", 0.3):
                 far.append(r)
         self.c["last_restart"] = self.c["nsteps"]
         if not far:
             return
         r = far[int(self.rng.integers(len(far)))]
-        new = self.archive.read_structure(r["structure"])
+        new = self.memory.read_structure(r["structure"])
         new.calc = self.calc
         self.atoms = new
         self.c["net_state"] = None  # resolved lazily in the network
@@ -987,7 +978,7 @@ class Gcbh(Dynamics):
         self.c["n_perturbed"] += int(stagnating)
 
     def _record_failure(self, modifier_name: str, result: OptResult):
-        """Keep diagnostics of a rejected relaxation; it never touches the archives or graphs."""
+        """Keep diagnostics of a rejected relaxation; it never enters the search memory."""
         self.c["n_failed"] += 1
         self.c["failures"] = (
             self.c["failures"]
@@ -1006,11 +997,11 @@ class Gcbh(Dynamics):
         )
 
     def accepting_new_structures(
-        self, newatoms: Atoms, modifier_name: str, en, proposal: Atoms = None, proposal_graph=None
+        self, newatoms: Atoms, modifier_name: str, en, proposal: Atoms = None
     ):
         """Metropolis step on the TOTAL grand potential of a successfully relaxed structure.
 
-        The minimum (and the proposal it came from) is archived whatever the decision, so the
+        The minimum (and the proposal it came from) is remembered whatever the decision, so the
         visited-structure filter knows it; only successful relaxations ever get here."""
         assert newatoms is not None and en is not None
         fn = self.grand_potential(newatoms, en)  # Free_energy_new (eV, total)
@@ -1052,18 +1043,14 @@ class Gcbh(Dynamics):
             self.logtxt(
                 f'Rejected, F(old)={old} F(new)={self._fmt_f(fn, newatoms)} dF={delta:.4f} eV at step {self.c["nsteps"]}'
             )
-        record = self._archive_add(
-            relaxed, energy=en, omega=fn, accepted=accept, modifier=modifier_name, proposal=proposal,
-            proposal_graph=proposal_graph, folder=os.path.join(self.opt_folder, f'opt_{self.c["nsteps"]}'),
+        cand = getattr(self, "_candidate", None)
+        record = self._remember(
+            relaxed, proposal=cand if cand is not None else proposal, energy=en, omega=fn, accepted=accept,
+            modifier=modifier_name, folder=os.path.join(self.opt_folder, f'opt_{self.c["nsteps"]}'),
         )
         self._write_minimum(relaxed, en, accept)
-        if self.network is not None:
-            cand = getattr(self, "_net_candidate", None)
-            self._net_proposal(modifier_name, cand if cand is not None else proposal, relaxed, energy=en, omega=fn,
-                               accepted=accept, status="converged",
-                               n_force_calls=getattr(self, "_last_relax", (None,))[0])
-            if accept and self.atoms is not relaxed:  # gas removed: the walker continues elsewhere
-                self.c["net_state"] = None
+        if accept and self.atoms is not relaxed:  # gas removed: the walker continues elsewhere
+            self.c["net_state"] = None
 
         self.adjust_temp(int_accept)
 
@@ -1218,15 +1205,15 @@ class Gcbh(Dynamics):
             )
         return result
 
-    # ------------------------------------------------------------------ graph archive
+    # ------------------------------------------------------------------ visited-structure filter
     def _make_graph(self, atoms: Atoms):
         return atoms_to_graph(atoms, max_bond=self.c["max_bond"], max_bond_ratio=self.c["max_bond_ratio"])
 
     def _is_new(self, graph, unique_method=None, atoms=None) -> bool:
-        """True if no archived structure (relaxed minimum or proposal that was relaxed) has an
+        """True if no remembered structure (relaxed minimum or proposal that was relaxed) has an
         equivalent graph (and, with ``geometry.tol_pre`` set and ``atoms`` given, a similar
-        geometry). Indexed by fingerprint; see :class:`gg.archive.MinimaArchive`."""
-        return self.archive.is_new(
+        geometry); see :class:`gg.memory.SearchMemory`."""
+        return self.memory.is_new(
             graph, unique_method or self.c["graph_method"], self.c["graph_depth"], atoms=atoms
         )
 
@@ -1237,7 +1224,7 @@ class Gcbh(Dynamics):
             return True
         if not self._is_new(self._make_graph(atoms), unique_method):
             return False
-        self._archive_add(atoms, kind="candidate")
+        self._remember(atoms, kind="candidate")
         return True
 
     def add_delete_gas(self, gas_species=None, max_bond=2):

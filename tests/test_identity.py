@@ -100,14 +100,12 @@ def test_insertion_and_deletion_keep_ids(slab):
     assert ids[:12].tolist() == slab.arrays["gg_id"][:12].tolist()
 
 
-def test_archive_preserves_ids(slab, tmp_path):
-    from gg.archive import MinimaArchive
+def test_network_preserves_ids(slab, tmp_path):
+    from gg.network import Network
 
-    arch = MinimaArchive(str(tmp_path / "m"), lambda x: None, {"check_graphs": False})
-    arch.add(slab, step=0)
-    back = arch.read_structure(0)
-    arch.close()
-    _same_metadata(slab, back)
+    net = Network(str(tmp_path / "n.sqlite"))
+    sid, _, _ = net.add_structure(slab)
+    _same_metadata(slab, net.structure(sid))
 
 
 # ----------------------------------------------------------------------------- 0.8: levels, namespaces

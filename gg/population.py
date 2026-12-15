@@ -1,4 +1,4 @@
-"""Population-based exploration: independent walkers, a shared archive, an elite set, restarts.
+"""Population-based exploration: independent walkers, a shared network, an elite set, restarts.
 
 This module is a *heuristic optimization* layer on top of :class:`gg.gcbh.Gcbh`. It does not sample
 the grand-canonical ensemble: walkers are Metropolis optimizers with adapted temperatures,
@@ -7,19 +7,20 @@ candidates are filtered by novelty, and restarts/crossover are non-equilibrium p
 Design (everything is explicit, seeded, checkpointed):
 
 * **Walkers** (:class:`PopulationWalker`, a :class:`~gg.gcbh.Gcbh` subclass that behaves
-  bit-identically to ``Gcbh`` unless a shared archive / reseed is used) live in their own working
+  bit-identically to ``Gcbh`` unless shared visited structures / reseeds are used) live in their own working
   directories (``<pool_dir>/walker_<i>``) with their own seed. ``Gcbh`` works with relative paths and
   ``os.chdir`` while relaxing, so a walker is only ever driven by a function that enters its directory
   (:func:`working_directory`); two walkers are never active in the same process at the same time.
 * **Synchronous epochs.** Each epoch every walker is rebuilt from its checkpoint
   (restart is exact for seeded runs), runs until it has spent ``epoch_evals`` force evaluations,
-  and is closed. Walkers only *read* a frozen snapshot of the shared archive and of the elite set during an
+  and is closed. Walkers only *read* a frozen snapshot of the shared network and of the elite set during an
   epoch; the pool merges what they found at the barrier. The result therefore does not depend on whether the
   walkers run one after the other in this process or concurrently in worker processes
   (``processes > 1``): the two modes give identical numbers (tested).
-* **Shared archive** (``<pool_dir>/shared``, a :class:`~gg.archive.MinimaArchive`): every relaxed minimum
-  and relaxed proposal of every walker. With ``share_visited`` a walker's pre-relaxation filter
-  also rejects proposals already visited by *another* walker (saves force evaluations).
+* **Shared network** (``<pool_dir>/network.sqlite``, :mod:`gg.network`): every walker records all its
+  structures and events into one database. With ``share_visited`` a walker's pre-relaxation filter
+  also rejects proposals already relaxed by *another* walker, using the snapshot of the network at
+  the last barrier (event ids up to that point; saves force evaluations).
 * **Elite set** (:class:`EliteSet`): the lowest-Omega relaxed minima subject to a geometric diversity
   constraint (sorted-pair-distance descriptor, :mod:`gg.descriptors`).
 * **Restarts**: a walker without a new own best for ``stagnation_steps`` steps jumps to an elite
@@ -45,10 +46,10 @@ from ase import Atoms
 from ase.io import read
 from ase.io.trajectory import Trajectory
 
-from gg.archive import MinimaArchive
+from gg.memory import SearchMemory
+from gg.network import Network
 from gg.descriptors import sorted_distance_descriptor, sorted_distance_metric
 from gg.gcbh import Gcbh
-from gg.utils_graph import atoms_to_graph
 
 WALKER_META = "walker_meta.json"
 RESEED_JSON, RESEED_TRAJ = "reseed.json", "reseed.traj"
@@ -66,28 +67,22 @@ def working_directory(path: str):
         os.chdir(previous)
 
 
-def make_graph_fn(params: dict) -> Callable[[Atoms], object]:
-    """``atoms -> bond graph`` with the bond definition stored in an archive header (same as
-    ``Gcbh._make_graph``)."""
-    def make_graph(atoms: Atoms):
-        return atoms_to_graph(atoms, max_bond=params["max_bond"], max_bond_ratio=params["max_bond_ratio"])
-    return make_graph
-
-
 # ---------------------------------------------------------------------------------------------- walker
 class PopulationWalker(Gcbh):
-    """A :class:`Gcbh` that can consult a frozen shared archive and be re-seeded from an elite structure.
+    """A :class:`Gcbh` that can consult a frozen snapshot of the shared network and be re-seeded
+    from an elite structure.
 
     Args:
-        shared_path (str, optional): base name (no extension) of the shared archive. A proposal
-            already present there (graph and, if configured, geometry criterion) is discarded before
-            relaxation exactly like a proposal visited by this walker itself. ``None``: no sharing
-            (then the walker is bit-identical to ``Gcbh``).
+        shared_upto (int, optional): network event id of the snapshot. A proposal equivalent to a
+            minimum (or its proposal) recorded by any walker of the pool up to that event (graph and,
+            if configured, geometry criterion) is discarded before relaxation exactly like a proposal
+            visited by this walker itself. ``None``: no sharing (then the walker is bit-identical to ``Gcbh``).
+        network (dict, optional): the pool's network specification (overrides ``input.yaml``).
         All other arguments: as :class:`Gcbh`.
     """
 
-    def __init__(self, atoms, *args, shared_path: Optional[str] = None, network: Optional[dict] = None, **kwargs):
-        self._shared_path = shared_path
+    def __init__(self, atoms, *args, shared_upto: Optional[int] = None, network: Optional[dict] = None, **kwargs):
+        self._shared_upto = shared_upto
         self._shared = None
         self._network_spec = network
         self.init_evals = 0
@@ -113,27 +108,28 @@ class PopulationWalker(Gcbh):
             del self._relax
         self.init_evals = int(sum(cost))
 
-    def _open_network(self, spec):
+    def _open_network(self, spec, *args):
         """The pool's network (``PopulationConfig.network``) takes precedence over ``input.yaml``."""
-        return super()._open_network(self._network_spec or spec)
+        return super()._open_network(self._network_spec or spec, *args)
 
     def _write_meta(self):
-        meta = {"init_evals": self.init_evals, "graph": dict(self.archive.params), "geometry": self.c["geometry"]}
+        meta = {"init_evals": self.init_evals, "run": self._net_run}
         with open(WALKER_META, "w", encoding="utf-8") as f:
             json.dump(meta, f)
 
     def _is_new(self, graph, unique_method=None, atoms=None) -> bool:
         if not super()._is_new(graph, unique_method, atoms):
             return False
-        shared = self._shared_archive()
+        shared = self._shared_memory()
         if shared is None or len(shared) == 0:
             return True
         return shared.is_new(graph, unique_method or self.c["graph_method"], self.c["graph_depth"], atoms=atoms)
 
-    def _shared_archive(self):
-        if self._shared is None and self._shared_path and os.path.exists(self._shared_path + ".jsonl"):
-            self._shared = MinimaArchive.open_readonly(
-                self._shared_path, self._make_graph, self.archive.params, self.c["geometry"])
+    def _shared_memory(self):
+        if self._shared is None and self._shared_upto is not None:
+            self._shared = SearchMemory(self.network, self._make_graph, self.memory.params, self.c["geometry"],
+                                        run=self._net_run, max_event=self._shared_upto)
+            self._shared.records = [r for r in self._shared.records if r.get("omega") is not None]
         return self._shared
 
     def reseed(self, atoms: Atoms, energy: float, omega: float):
@@ -169,9 +165,7 @@ class PopulationWalker(Gcbh):
         """Flush and close every file the walker holds."""
         for traj in (self.traj, self.lm_trajectory):
             traj.close()
-        self.archive.close()
-        if self.network is not None:
-            self.network.close()
+        self.network.close()
 
 
 # ---------------------------------------------------------------------------------------------- elite
@@ -282,15 +276,15 @@ class WalkerContext:
     index: int
     seed: int
     restart: bool
-    shared_path: Optional[str]
+    shared_upto: Optional[int]
     elite_file: Optional[str]
     workdir: str
     network: Optional[dict] = None
 
     def walker_kwargs(self) -> dict:
-        """Keyword arguments to pass to :class:`PopulationWalker`: ``restart``, ``shared_path`` and
+        """Keyword arguments to pass to :class:`PopulationWalker`: ``restart``, ``shared_upto`` and
         ``network`` (every walker records into the same configuration-space network)."""
-        return {"restart": self.restart, "shared_path": self.shared_path, "network": self.network}
+        return {"restart": self.restart, "shared_upto": self.shared_upto, "network": self.network}
 
 
 @dataclass
@@ -300,7 +294,7 @@ class PopulationConfig:
     n_walkers: int = 4
     epoch_evals: int = 100  # force evaluations per walker per epoch (the synchronization interval)
     seed: int = 0
-    share_visited: bool = False  # walkers' pre-relaxation filter also consults the shared archive
+    share_visited: bool = False  # walkers' pre-relaxation filter also consults the other walkers' records
     elite_size: int = 0  # 0: no elite set (and no restarts, no crossover partners)
     elite_tol: float = 0.3  # descriptor distance (A) below which two minima are "the same"
     elite_rcut: float = 4.0
@@ -308,9 +302,9 @@ class PopulationConfig:
     stagnation_steps: int = 0  # steps without a new own best before a restart from the elite; 0: never
     processes: int = 1  # >1: walkers of an epoch run in worker processes
     mp_start: str = "spawn"
-    # shared configuration-space network (gg.network) every walker records into; a database path
-    # (absolute, or relative to pool_dir). Recording never changes walker decisions.
-    network: Optional[str] = None
+    # configuration-space network (gg.network) every walker records into: a database path
+    # (absolute, or relative to pool_dir)
+    network: str = "network.sqlite"
 
 
 def _epoch_job(factory, ctx: WalkerContext, allowance: int) -> dict:
@@ -330,7 +324,7 @@ def _epoch_job(factory, ctx: WalkerContext, allowance: int) -> dict:
             "init_evals": walker.init_evals, "n_relax": walker.c["n_relax"], "n_failed": walker.c["n_failed"],
             "n_prefiltered": walker.c["n_prefiltered"], "nsteps": walker.c["nsteps"],
             "no_impr_step": walker.c["no_impr_step"], "fe": walker.c["fe"], "fe_min": walker.c["fe_min"],
-            "formula": walker.atoms.get_chemical_formula(), "temp": walker.c["temp"],
+            "formula": walker.atoms.get_chemical_formula(), "temp": walker.c["temp"], "net_run": walker._net_run,
             "desc": sorted_distance_descriptor(walker.atoms, 4.0),
         }
         walker.close()
@@ -345,7 +339,7 @@ class Population:
             structure with calculator, ``input.yaml`` with ``seed: ctx.seed``, modifiers; pass
             ``**ctx.walker_kwargs()`` to the constructor). It must be a module-level function if
             ``processes > 1``. Every walker must use the same graph and geometry settings.
-        pool_dir (str): directory holding ``walker_<i>/``, ``shared.*``, ``elite.traj``,
+        pool_dir (str): directory holding ``walker_<i>/``, ``network.sqlite``, ``elite.traj``,
             ``pool_events.jsonl``, ``pool_state.json``. An existing ``pool_state.json`` is resumed.
         config (PopulationConfig).
 
@@ -360,15 +354,14 @@ class Population:
         os.makedirs(self.pool_dir, exist_ok=True)
         self.state_path = os.path.join(self.pool_dir, "pool_state.json")
         self.elite_path = os.path.join(self.pool_dir, "elite.traj")
-        self.shared_base = os.path.join(self.pool_dir, "shared")
+        self.network_path = os.path.join(self.pool_dir, self.cfg.network)
         self.events_path = os.path.join(self.pool_dir, "pool_events.jsonl")
         self.elite = EliteSet(self.cfg.elite_size, self.cfg.elite_tol, self.cfg.elite_rcut, self.cfg.elite_per_formula)
         self.rng = np.random.default_rng(np.random.SeedSequence([self.cfg.seed, 7919]))
         self.epoch, self.merged = 0, [0] * self.cfg.n_walkers
-        self.n_events, self.shared_counts = 0, None
+        self.n_events, self.shared_upto = 0, None
         self.last = [None] * self.cfg.n_walkers  # latest per-walker summaries
         self.stats = {"restarts": 0, "elite_added": 0, "elite_replaced": 0}
-        self.shared = None
         if os.path.exists(self.state_path):
             self._resume()
         else:
@@ -382,18 +375,15 @@ class Population:
         return int(np.random.SeedSequence([self.cfg.seed, i]).generate_state(1)[0] % (2**31 - 1))
 
     def _ctx(self, i: int) -> WalkerContext:
-        has_shared = self.cfg.share_visited and os.path.exists(self.shared_base + ".jsonl")
         return WalkerContext(
             index=i, seed=self._seed(i), restart=os.path.exists(os.path.join(self._walker_dir(i), "current_status.pkl")),
-            shared_path=self.shared_base if has_shared else None,
+            shared_upto=self.shared_upto if self.cfg.share_visited else None,
             elite_file=self.elite_path if self.cfg.elite_size else None, workdir=self._walker_dir(i),
-            network=None if not self.cfg.network else {
-                "database": os.path.abspath(os.path.join(self.pool_dir, self.cfg.network)),
-                "run": f"population-{self.cfg.seed}", "walker": str(i)})
+            network={"database": self.network_path, "run": f"population-{self.cfg.seed}", "walker": str(i)})
 
     def _save_state(self):
         state = {"config": asdict(self.cfg), "epoch": self.epoch, "merged": self.merged, "n_events": self.n_events,
-                 "shared_counts": self.shared_counts, "stats": self.stats, "last": [
+                 "shared_upto": self.shared_upto, "stats": self.stats, "last": [
                      None if s is None else {k: v for k, v in s.items() if k != "desc"} for s in self.last],
                  "rng": self.rng.bit_generator.state}
         tmp = self.state_path + ".tmp"
@@ -405,7 +395,7 @@ class Population:
         with open(self.state_path, encoding="utf-8") as f:
             state = json.load(f)
         self.epoch, self.merged, self.n_events = state["epoch"], state["merged"], state["n_events"]
-        self.shared_counts, self.stats = state["shared_counts"], state["stats"]
+        self.shared_upto, self.stats = state["shared_upto"], state["stats"]
         self.rng.bit_generator.state = state["rng"]
         self.last = state["last"]
         self.elite = EliteSet.load(self.elite_path, size=self.cfg.elite_size, tol=self.cfg.elite_tol,
@@ -434,15 +424,18 @@ class Population:
         return [_epoch_job(*j) for j in jobs]
 
     def _merge(self, summaries: list, prev_total: int):
-        """Collect the new minima of every walker into the shared archive, the elite set and the event log."""
+        """Collect the new minima of every walker (from the network) into the elite set and the event log,
+        and move the shared snapshot to the current end of the network."""
         start_clock = [(0 if p is None else p["n_evals"] + p["init_evals"]) for p in self.last]
         init = [s["init_evals"] for s in summaries]
         span = [s["n_evals"] - s["evals_start"] for s in summaries]
         base = [init[k] + summaries[k]["evals_start"] for k in range(len(summaries))]
         events = []
+        net = Network(self.network_path, readonly=True)
         for i, summ in enumerate(summaries):
-            archive = MinimaArchive.open_readonly(os.path.join(self._walker_dir(i), "minima"))
-            for rec in archive.records[self.merged[i]:]:
+            memory = SearchMemory(net, run=summ["net_run"], walker=str(i))
+            for idx, rec in enumerate(memory.records[self.merged[i]:], start=self.merged[i]):
+                rec = {**rec, "id": idx}  # per-walker index: identical for in-process and worker processes
                 if rec.get("omega") is None:
                     continue
                 x = rec.get("evals", 0)
@@ -451,18 +444,14 @@ class Population:
                     g = float(sum(init)) if self.epoch == 0 else float(prev_total)
                 else:
                     g = float(sum(base[k] + frac * span[k] for k in range(len(summaries))))
-                struct = archive.read_structure(rec["structure"])
-                events.append((g, i, rec, struct, archive))
-            self.merged[i] = len(archive.records)
+                events.append((g, i, rec, memory.read_structure(rec["structure"])))
+            self.merged[i] = len(memory.records)
+        self.shared_upto = net.db.execute("SELECT MAX(id) FROM events").fetchone()[0]
+        net.close()
         events.sort(key=lambda e: (e[0], e[1], e[2]["id"]))
         del start_clock
-        shared = self._open_shared_writer(summaries)
         lines = []
-        for g, i, rec, struct, archive in events:
-            proposal = archive.read_structure(rec["proposal"]) if rec.get("proposal") is not None else None
-            if shared is not None:
-                shared.add(struct, kind=rec["kind"], proposal=proposal, omega=rec["omega"], energy=rec.get("energy"),
-                           walker=i, accepted=rec.get("accepted"), modifier=rec.get("modifier"))
+        for g, i, rec, struct in events:
             status = None
             if self.cfg.elite_size:
                 status = self.elite.add(struct, rec["omega"], rec.get("energy"), {"walker": i, "id": rec["id"]})
@@ -475,21 +464,8 @@ class Population:
         with open(self.events_path, "a", encoding="utf-8") as f:
             f.write("".join(line + "\n" for line in lines))
         self.n_events += len(lines)
-        if shared is not None:
-            self.shared_counts = [len(shared), shared.n_structures]
-            shared.close()
         if self.cfg.elite_size:
             self.elite.save(self.elite_path)
-
-    def _open_shared_writer(self, summaries):
-        if not self.cfg.share_visited:
-            return None
-        with open(os.path.join(self._walker_dir(0), WALKER_META), encoding="utf-8") as f:
-            meta = json.load(f)
-        counts = self.shared_counts if os.path.exists(self.shared_base + ".jsonl") else None
-        return MinimaArchive(self.shared_base, make_graph_fn(meta["graph"]), meta["graph"], geometry=meta["geometry"],
-                             n_records=None if counts is None else counts[0],
-                             n_structures=None if counts is None else counts[1])
 
     def _restarts(self, summaries: list):
         """Reseed stagnated walkers from elite structures that no walker occupies."""

@@ -1,7 +1,7 @@
 """``gg`` command line interface.
 
 Every command is a thin wrapper over the Python API (``gg.validate``, ``gg.prepare``,
-``gg.preview``, ``gg.gcbh``, ``gg.archive``, ``gg.phase_diag``; grammar / explore / network commands
+``gg.preview``, ``gg.gcbh``, ``gg.memory``, ``gg.phase_diag``; grammar / explore / network commands
 in :mod:`gg.cli_network`); nothing here implements
 functionality of its own. Everything runs offline.
 
@@ -239,7 +239,7 @@ def _run(args, restart: bool):
             print(f"stopped early: {exc} (all modifiers exhausted or every proposal already visited; "
                   "see gcbh.log)", file=sys.stderr)
         print(f"finished {search.c['nsteps']} steps; lowest grand potential {search.c['fe_min']:.4f} eV; "
-              f"{len(search.archive)} archived structures in {workdir}")
+              f"{len(search.memory)} records in {os.path.join(workdir, 'network.sqlite')}")
     finally:
         os.chdir(cwd)
     return 0
@@ -254,25 +254,25 @@ def cmd_resume(args):
 
 
 # ============================================================================ status / export / report
-def _archive(path):
-    from gg.archive import MinimaArchive  # pylint: disable=import-outside-toplevel
+def _memory(path):
+    """Search records of every run in a network (a ``.sqlite`` file or a run directory)."""
+    from gg.memory import SearchMemory  # pylint: disable=import-outside-toplevel
+    from gg.network import Network  # pylint: disable=import-outside-toplevel
 
-    base = path[:-6] if path.endswith(".jsonl") else path
-    if os.path.isdir(base):
-        base = os.path.join(base, "minima")
-    if not os.path.isfile(base + ".jsonl"):
-        raise CliError(f"no minima archive at {base}.jsonl (run directory?)")
-    return MinimaArchive.open_readonly(base)
+    db = os.path.join(path, "network.sqlite") if os.path.isdir(path) else path
+    if not os.path.isfile(db):
+        raise CliError(f"no network database at {db} (run directory?)")
+    return SearchMemory(Network(db, readonly=True))
 
 
-def _minima(archive, kind="minimum", lowest=None, unique=False):
-    recs = [r for r in archive.records if r.get("omega") is not None and (kind == "all" or r.get("kind") == kind
+def _minima(memory, kind="minimum", lowest=None, unique=False):
+    recs = [r for r in memory.records if r.get("omega") is not None and (kind == "all" or r.get("kind") == kind
                                                                            or (kind == "minimum" and r.get("kind") == "initial"))]
     recs.sort(key=lambda r: r["omega"])
     if unique:
         seen, out = set(), []
         for r in recs:
-            key = (r["formula"], json.dumps(r.get("fp"), default=str)) if r.get("fp") is not None else r["id"]
+            key = r["structure"]  # one network state per structure
             if key in seen or r.get("new_minimum") is False:
                 continue
             seen.add(key)
@@ -293,10 +293,10 @@ def _status_data(directory):
         data.update({k: st.get(k) for k in ("nsteps", "fe", "fe_min", "temp", "no_impr_step", "n_relax",
                                               "n_failed", "n_prefiltered", "seed", "mod_weights")})
         data["current_formula"] = payload["atoms"].get_chemical_formula()
-    if os.path.isfile(os.path.join(directory, "minima.jsonl")):
-        arch = _archive(os.path.join(directory, "minima"))
+    if os.path.isfile(os.path.join(directory, "network.sqlite")):
+        arch = _memory(directory)
         recs = _minima(arch, "all")
-        data["archive"] = {"records": len(arch.records), "with_energy": len(recs),
+        data["search"] = {"records": len(arch.records), "with_energy": len(recs),
                            "compositions": dict(Counter(r["formula"] for r in recs)),
                            "lowest": [{k: r.get(k) for k in ("id", "step", "formula", "omega", "energy", "modifier")}
                                       for r in recs[:5]]}
@@ -315,9 +315,9 @@ def cmd_status(args):
         lines.append(f"steps: {data['nsteps']}  current Omega: {data['fe']}  lowest Omega: {data['fe_min']}  "
                      f"T: {data['temp']:.0f} K  steps without improvement: {data['no_impr_step']}")
         lines.append(f"relaxations: {data['n_relax']}  failed: {data['n_failed']}  prefiltered: {data['n_prefiltered']}")
-    if "archive" in data:
-        a = data["archive"]
-        lines.append(f"archive: {a['records']} records, {a['with_energy']} with energy, "
+    if "search" in data:
+        a = data["search"]
+        lines.append(f"search: {a['records']} records, {a['with_energy']} with energy, "
                      f"{len(a['compositions'])} compositions")
         for r in a["lowest"]:
             lines.append(f"  #{r['id']:<5} step {r['step']:<5} {r['formula']:<16} Omega {r['omega']:.4f}  {r.get('modifier') or ''}")
@@ -326,10 +326,10 @@ def cmd_status(args):
 
 
 def cmd_export(args):
-    arch = _archive(args.archive)
+    arch = _memory(args.network)
     recs = _minima(arch, args.kind, args.lowest, args.unique)
     if not recs:
-        raise CliError("no matching structures in the archive")
+        raise CliError("no matching structures in the network")
     images = []
     for r in recs:
         a = arch.structure(r)
@@ -351,7 +351,7 @@ def cmd_export(args):
 
 def cmd_report(args):
     data = _status_data(args.directory)
-    arch_rows = data.get("archive", {}).get("lowest", [])
+    arch_rows = data.get("search", {}).get("lowest", [])
     if args.output.endswith(".html"):
         import html  # pylint: disable=import-outside-toplevel
         rows = "".join(f"<tr><td>{r['id']}</td><td>{r['step']}</td><td>{html.escape(r['formula'])}</td>"
@@ -360,7 +360,7 @@ def cmd_report(args):
         mods = "".join(f"<tr><td>{html.escape(str(m))}</td><td>{v['proposed_and_relaxed']}</td><td>{v['accepted']}</td></tr>"
                        for m, v in data.get("modifiers", {}).items())
         summary = "".join(f"<li>{html.escape(k)}: {html.escape(str(v))}</li>" for k, v in data.items()
-                          if k not in ("archive", "modifiers", "mod_weights"))
+                          if k not in ("search", "modifiers", "mod_weights"))
         doc = ("<!DOCTYPE html><html><head><meta charset='utf-8'><title>GG report</title><style>"
                "body{font-family:sans-serif}td,th{border:1px solid #ccc;padding:4px}table{border-collapse:collapse}"
                f"</style></head><body><h1>GG run report</h1><ul>{summary}</ul><h2>Lowest minima</h2><table>"
@@ -369,7 +369,7 @@ def cmd_report(args):
                "</body></html>")
     else:
         lines = ["# GG run report", ""] + [f"- **{k}**: {v}" for k, v in data.items()
-                                            if k not in ("archive", "modifiers", "mod_weights")]
+                                            if k not in ("search", "modifiers", "mod_weights")]
         lines += ["", "## Lowest minima", "", "| record | step | formula | Omega (eV) | modifier |", "|---|---|---|---|---|"]
         lines += [f"| {r['id']} | {r['step']} | {r['formula']} | {r['omega']:.4f} | {r.get('modifier') or ''} |" for r in arch_rows]
         lines += ["", "## Modifiers", "", "| modifier | relaxed | accepted |", "|---|---|---|"]
@@ -383,7 +383,7 @@ def cmd_report(args):
 
 def cmd_phase_diagram(args):
     from gg.phase_diag import (  # pylint: disable=import-outside-toplevel
-        get_entries_from_archive, get_phase_domains, phase_diagram_plot, read_chemical_potential, save_entries,
+        get_entries_from_network, get_phase_domains, phase_diagram_plot, read_chemical_potential, save_entries,
     )
     import matplotlib  # pylint: disable=import-outside-toplevel
     matplotlib.use("Agg")
@@ -395,11 +395,10 @@ def cmd_phase_diagram(args):
     for n in (args.n1, args.n2):
         if n not in mu:
             raise CliError(f"'{n}' is not a reservoir species in {args.input}: {sorted(mu)}")
-    arch = args.archive[:-6] if args.archive.endswith(".jsonl") else args.archive
-    entries = get_entries_from_archive(args.n1, args.n2, archive_path=arch, mu_path=args.input,
+    entries = get_entries_from_network(args.n1, args.n2, network_path=args.network, mu_path=args.input,
                                        normalize_by=args.normalize_by)
     if not entries:
-        raise CliError("no usable minima in the archive")
+        raise CliError("no usable minima in the network")
     limits = [[args.limits[0], args.limits[1]], [args.limits[2], args.limits[3]]]
     domains = get_phase_domains(entries, limits=limits)
     phase_diagram_plot(domains, limits=limits, xlabel=args.n1, ylabel=args.n2, mu=mu)
@@ -607,7 +606,7 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "run":
             sp.add_argument("--restart", action="store_true", help="continue from current_status.pkl if present")
 
-    sp = add("status", cmd_status, "progress of a run (checkpoint and minima archive)")
+    sp = add("status", cmd_status, "progress of a run (checkpoint and network)")
     sp.add_argument("directory", nargs="?", default=".")
     jsonflag(sp)
 
@@ -675,8 +674,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-strain", type=float, default=0.05)
     jsonflag(sp)
 
-    sp = add("export", cmd_export, "export archived minima to any ASE format or a folder of POSCARs")
-    sp.add_argument("archive", nargs="?", default="minima", help="archive base name or run directory")
+    sp = add("export", cmd_export, "export the minima of a run to any ASE format or a folder of POSCARs")
+    sp.add_argument("network", nargs="?", default=".", help="network database or run directory")
     sp.add_argument("-o", "--output", default="minima.extxyz", help="file, or directory ending in /")
     sp.add_argument("--kind", default="minimum", choices=["minimum", "proposal", "all"])
     sp.add_argument("--lowest", type=int, help="only the N lowest grand potentials")
@@ -684,10 +683,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--format", help="ASE format (default from the extension)")
     jsonflag(sp)
 
-    sp = add("phase-diagram", cmd_phase_diagram, "2D surface phase diagram from the minima archive")
+    sp = add("phase-diagram", cmd_phase_diagram, "2D surface phase diagram from the minima in a network")
     sp.add_argument("n1")
     sp.add_argument("n2")
-    sp.add_argument("--archive", default="minima")
+    sp.add_argument("--network", default="network.sqlite")
     sp.add_argument("--input", default="input.yaml", help="run input with chemical_potential")
     sp.add_argument("--limits", type=float, nargs=4, default=[-3.5, -1.5, -1.0, 0.5], metavar=("X0", "X1", "Y0", "Y1"))
     sp.add_argument("--normalize-by", default="area", choices=["area", "atoms"])
