@@ -29,6 +29,7 @@ Rule specification (YAML or dict)::
     contact_error: 0.3                 # overlap tolerance for new/moved atoms
     max_matches: 5000                  # enumerate at most this many matches, else sample lazily
     max_attempts: 50                   # matches tried before giving up
+    max_search: null                   # bound on pattern-search steps (reported as truncated)
 
 Site specifications (``to:``) are described in :mod:`gg.transform.placement`.
 """
@@ -464,7 +465,7 @@ def _counts(atoms: Atoms) -> dict:
 
 # ----------------------------------------------------------------------------- rule
 _RULE_KEYS = {"pattern", "actions", "expect", "composition", "protect", "contact_error", "max_matches",
-              "max_attempts", "name", "chemical_potential", "substrate_elements", "repeat"}
+              "max_attempts", "name", "chemical_potential", "substrate_elements", "repeat", "max_search"}
 
 
 class Rule:
@@ -496,6 +497,7 @@ class Rule:
         self.contact_error = float(spec.get("contact_error", 0.3))
         self.max_matches = int(spec.get("max_matches", 5000))
         self.max_attempts = int(spec.get("max_attempts", 50))
+        self.max_search = spec.get("max_search")  # bound on search steps (None: unbounded)
         self.mu = spec.get("chemical_potential")
         self.site_cache = {}  # see cached_sites; cleared at every proposal
         self.substrate_elements = spec.get("substrate_elements")
@@ -518,10 +520,10 @@ class Rule:
         """``(list of matches, truncated)``; with more than ``max_matches`` matches and an ``rng``
         a lazily drawn, randomly ordered iterator is returned instead of the list."""
         ctx = self.context(atoms)
-        found = list(islice(self.pattern.iter_matches(ctx), self.max_matches + 1))
+        found = list(islice(self.pattern.iter_matches(ctx, max_steps=self.max_search), self.max_matches + 1))
         if len(found) <= self.max_matches or rng is None:
             return found[: self.max_matches], False
-        return self.pattern.iter_matches(ctx, rng), True
+        return self.pattern.iter_matches(ctx, rng, max_steps=self.max_search), True
 
     def apply(self, atoms: Atoms, match: dict, rng: np.random.Generator) -> Atoms:
         """New structure from ``atoms`` (not modified) and one pattern match; raises
@@ -649,9 +651,15 @@ class TransformModifier(ParentModifier):
             candidates = (matches[k] for k in order)
         for match in candidates:
             try:
-                return self._apply_repeated(rule, atoms, match)
+                out = self._apply_repeated(rule, atoms, match)
             except TransformationError as exc:
                 reasons.append(f"{rule.name}: {exc}")
+                continue
+            ids = ensure_ids(atoms)
+            self.last_proposal = {"rule": rule.name, "match": {k: int(ids[v]) for k, v in match.items()},
+                                  "match_index": {k: int(v) for k, v in match.items()},
+                                  "lazy": bool(lazy), "rejected": list(reasons)}
+            return out
         return None
 
     def _apply_repeated(self, rule: Rule, atoms: Atoms, match: dict) -> Atoms:
@@ -674,6 +682,7 @@ class TransformModifier(ParentModifier):
 
     def get_modified_atoms(self, atoms: Atoms):
         self.atoms = atoms
+        self.last_proposal = None  # provenance of the returned candidate (rule, match, rejections)
         for rule in self.rules:
             rule.site_cache.clear()
         if self.print_movie:
@@ -684,6 +693,7 @@ class TransformModifier(ParentModifier):
             if out is not None:
                 return out
         summary = "; ".join(dict.fromkeys(reasons)) or "no rule applies"
+        self.last_proposal = {"rule": None, "match": None, "rejected": list(dict.fromkeys(reasons))}
         raise TransformationError(summary[:500])
 
     def _movie(self) -> list:

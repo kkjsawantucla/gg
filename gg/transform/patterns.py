@@ -11,6 +11,15 @@ Specification::
     distances: [[O, H2, 0.0, 3.5]]   # minimum-image distance window (None = open)
     unique: false               # true: matches with the same atom *set* count once
 
+Matching is a backtracking search: labels are filtered by their selections first (element,
+region, ...), ordered so that the most constrained label and labels bonded or distance-linked to
+already assigned labels come first, and candidates of a label are restricted to graph neighbours
+(bonds) or to the distance window (``distances`` with an upper bound) of an assigned label before
+any further test. Matches are generated lazily. ``iter_matches(ctx, max_steps=N)`` bounds the
+search; :attr:`Pattern.stats` then reports ``truncated``. With an ``rng`` the search order is
+randomised: the first matches found are then a *random-order* sample, **not** a uniform sample of
+all matches (matches in densely connected regions are reached more often).
+
 Matching is a subgraph *monomorphism*: required bonds must exist, other bonds may exist (use
 ``not_bonded`` or ``coordination`` to forbid them). Labels are always mapped to distinct atoms.
 """
@@ -34,6 +43,8 @@ def _atom_selection(spec):
 
 class Pattern:
     """A labelled graph pattern (see module docstring)."""
+
+    stats: dict = {}
 
     def __init__(self, spec: dict):
         spec = {"atoms": {}, **spec}  # no atoms: a single empty match (e.g. pure insertion)
@@ -70,10 +81,15 @@ class Pattern:
             left.remove(nxt)
         return order
 
-    def iter_matches(self, ctx: Context, rng: Optional[np.random.Generator] = None) -> Iterator[dict]:
+    def iter_matches(self, ctx: Context, rng: Optional[np.random.Generator] = None,
+                     max_steps: Optional[int] = None) -> Iterator[dict]:
         """Yield matches ``{label: atom index}``; with ``rng`` the search order is randomised
-        (used to draw a match lazily when there are too many to enumerate)."""
+        (used to draw a match lazily when there are too many to enumerate). ``max_steps`` bounds
+        the number of partial assignments tried; :attr:`stats` records whether it was reached."""
+        self.stats = {"steps": 0, "matches": 0, "truncated": False,
+                      "order": "random" if rng is not None else "exhaustive"}
         candidates = {lab: np.flatnonzero(sel.mask(ctx)) for lab, sel in self.selections.items()}
+        self.stats["candidates"] = {lab: int(len(c)) for lab, c in candidates.items()}
         if any(len(c) == 0 for c in candidates.values()):
             return
         cand_sets = {lab: set(int(i) for i in c) for lab, c in candidates.items()}
@@ -110,10 +126,17 @@ class Pattern:
                 opts = set(g.neighbors(assign[bonded[0]])) & cand_sets[lab]
                 opts = sorted(opts)
             else:
-                opts = [int(i) for i in candidates[lab]]
+                opts = candidates[lab]
+                for a, b, _, hi in self.distances:  # prune by an upper distance bound, vectorised
+                    other = b if a == lab else a if b == lab else None
+                    if hi is not None and other in assign:
+                        opts = opts[ctx.distances[assign[other], opts] <= hi]
+                opts = [int(i) for i in opts]
             if rng is not None:
                 opts = list(rng.permutation(opts))
             return opts
+
+        stats = self.stats
 
         def search(k, assign):
             if k == len(order):
@@ -121,6 +144,10 @@ class Pattern:
                 return
             lab = order[k]
             for idx in options(lab, assign):
+                if max_steps is not None and stats["steps"] >= max_steps:
+                    stats["truncated"] = True
+                    return
+                stats["steps"] += 1
                 idx = int(idx)
                 if ok(lab, idx, assign):
                     assign[lab] = idx
@@ -133,4 +160,5 @@ class Pattern:
                 if key in seen:
                     continue
                 seen.add(key)
+            stats["matches"] += 1
             yield {lab: match[lab] for lab in self.labels}
