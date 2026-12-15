@@ -1,0 +1,48 @@
+# Pilot campaign: total Modal cap $5.00 (cumulative over all stages, enforced by the durable ledger).
+# Stage 0 (CPU compatibility, $0 Modal) runs on GitHub Actions: .github/workflows/mlip-cpu-smoke.yml.
+# Primary experiment: formate (HCOO) on Cu(111); control: OH on Cu(111).
+# Nothing here runs automatically: every paid stage needs a plan (bench-plan.yml), then an explicitly authorized
+# execution of exactly that plan hash from main in the protected `modal-research` environment (bench-execute.yml).
+campaign: pilot
+cap_usd: 5.00            # campaign-level cumulative limit (all stages, retries and failures included)
+reserve_usd: 1.00        # not allocated to any stage: covers failures, retries and extra validation
+stages:
+  calibration:           # Stage 1: GPU compatibility + measured throughput (sizes stages 2 and 3)
+    max_usd: 0.50
+    kinds: [calibration]
+    requires_measured_throughput: false
+    min_seeds: 1
+  placement:             # Stage 2: formate/Cu(111) placement comparison (+ OH control)
+    max_usd: 2.00
+    kinds: [placement]
+    requires_measured_throughput: true
+    min_seeds: 2         # paired seeds; fewer complete blocks than this -> refuse
+  search:                # Stage 3: small matched-budget global optimization comparison
+    max_usd: 1.50
+    kinds: [search]
+    requires_measured_throughput: true
+    min_seeds: 2
+# MACE-MP-0 small (MIT) first; the surface-trained MACE-MH-1 head is evaluated separately (workflow input).
+calculator: {model: mace-mp-0-small, dtype: float32}
+alt_calculators:
+  - {model: mace-omat-0-small, dtype: float32}
+  - {model: mace-mh-1, head: oc20_usemppbe, dtype: float32}   # heads verified on CPU from the checkpoint
+relax: {fmax: 0.05, steps: 300, optimizer: bfgs}
+seeds: [0, 1, 2, 3, 4]
+limits: {max_runtime_s: 1800, max_concurrency: 2, max_retries: 1, max_jobs: 100, startup_s: 90, model_load_s: 60}
+calibration:
+  systems: [formate-cu111, oh-cu111]
+  n_structures: 10       # per system; GPU only (CPU throughput is measured by the Stage 0 workflow for free)
+  devices: [gpu]
+placement:
+  systems: [formate-cu111, oh-cu111]
+  methods: [legacy, rigid, flexible, random_geometric]
+  n_candidates: 8        # per method and system; 2 systems x 4 methods x 8 = 64 relaxations per seed
+search:
+  systems: [formate-cu111]
+  # fixed composition: conventional BH vs composition-preserving graph moves;
+  # grand canonical: random insertion/deletion baseline vs graph GCBH. Never ranked across ensembles.
+  methods: [conventional_bh, graph_fixed, random_gcbh, grammar_gcbh]
+  budget: 400
+cost:
+  seconds_per_force_eval: {cpu: 0.5, gpu: 0.08}   # assumption: used ONLY to size the calibration stage

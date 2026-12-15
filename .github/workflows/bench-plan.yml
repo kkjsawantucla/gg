@@ -1,0 +1,138 @@
+# C. Cloud benchmark planning. Manual only. Contacts no paid service and holds no Modal credentials.
+# Produces an immutable manifest (+ plan hash and estimate) as an artifact; executing it is a separate, protected step.
+name: "Bench 1: plan (no cost)"
+on:
+  workflow_dispatch:
+    inputs:
+      campaign:
+        type: choice
+        options: [pilot]
+        default: pilot
+      stage:
+        description: "calibration ($0.50 max) | placement ($2.00 max) | search ($1.50 max)"
+        type: choice
+        options: [calibration, placement, search]
+        default: calibration
+      system:
+        type: choice
+        options: [all, formate-cu111, oh-cu111]
+        default: all
+      model:
+        type: choice
+        options: [mace-mp-0-small, mace-omat-0-small, mace-mh-1]
+        default: mace-mp-0-small
+      head:
+        description: Head (MACE-MH-1 only)
+        type: choice
+        options: [none, oc20_usemppbe, omat_pbe, mp_pbe_refit_add, matpes_r2scan, omol, spice_wB97M]
+        default: none
+      gpu:
+        type: choice
+        options: [L4, T4, A10G]
+        default: L4
+      precision:
+        type: choice
+        options: [float32, float64]
+        default: float32
+      budget_usd:
+        description: Budget to plan for (USD, <= stage allocation)
+        type: string
+        default: "0.50"
+      search_budget:
+        description: Force evaluations per search trajectory (search stage; empty = campaign default)
+        type: string
+        default: ""
+      n_seeds:
+        description: Maximum paired seeds (whole blocks are dropped from the end to fit)
+        type: string
+        default: "5"
+      calibration_run_id:
+        description: "Run id of a 'Bench 3: retrieve' run of the calibration stage (required for placement/search)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read   # download the calibration throughput artifact from an earlier run
+
+concurrency:
+  group: bench-plan-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -c benchmarks/requirements/offline.txt .
+      - name: Validate inputs (allowlists)
+        id: in
+        env:
+          INPUT_CAMPAIGN: ${{ inputs.campaign }}
+          INPUT_STAGE: ${{ inputs.stage }}
+          INPUT_SYSTEM: ${{ inputs.system }}
+          INPUT_MODEL: ${{ inputs.model }}
+          INPUT_HEAD: ${{ inputs.head }}
+          INPUT_GPU: ${{ inputs.gpu }}
+          INPUT_PRECISION: ${{ inputs.precision }}
+          INPUT_BUDGET_USD: ${{ inputs.budget_usd }}
+          INPUT_SEARCH_BUDGET: ${{ inputs.search_budget }}
+          INPUT_N_SEEDS: ${{ inputs.n_seeds }}
+          INPUT_CALIBRATION_RUN_ID: ${{ inputs.calibration_run_id }}
+        run: python -m benchmarks.cloud.gha inputs plan
+      - name: Verify the calibration run (dispatch of bench-retrieve.yml on main, this repository)
+        if: steps.in.outputs.calibration_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.in.outputs.calibration_run_id }}
+        run: python -m benchmarks.cloud.gha source-run --run-id "$RUN_ID" --workflow bench-retrieve.yml --any-sha yes
+      - name: Download measured throughput (data only; parsed as JSON, never executed)
+        if: steps.in.outputs.calibration_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: bench-results-*
+          path: ${{ runner.temp }}/calibration
+          run-id: ${{ steps.in.outputs.calibration_run_id }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+      - name: Plan (offline)
+        env:
+          CAMPAIGN: ${{ steps.in.outputs.campaign }}
+          STAGE: ${{ steps.in.outputs.stage }}
+          SYSTEM: ${{ steps.in.outputs.system }}
+          MODEL: ${{ steps.in.outputs.model }}
+          HEAD: ${{ steps.in.outputs.head }}
+          GPU: ${{ steps.in.outputs.gpu }}
+          PRECISION: ${{ steps.in.outputs.precision }}
+          BUDGET: ${{ steps.in.outputs.budget_usd }}
+          SEARCH_BUDGET: ${{ steps.in.outputs.search_budget }}
+          N_SEEDS: ${{ steps.in.outputs.n_seeds }}
+          HAVE_CAL: ${{ steps.in.outputs.calibration_run_id }}
+        run: |
+          args=(plan --campaign "$CAMPAIGN" --stage "$STAGE" --model "$MODEL" --dtype "$PRECISION" --gpu "$GPU"
+                --budget-usd "$BUDGET" --n-seeds "$N_SEEDS" --out "$RUNNER_TEMP/plan")
+          if [ "$HEAD" != "none" ]; then args+=(--head "$HEAD"); fi
+          if [ "$SYSTEM" != "all" ]; then args+=(--systems "$SYSTEM"); fi
+          if [ -n "$SEARCH_BUDGET" ]; then args+=(--search-budget "$SEARCH_BUDGET"); fi
+          if [ -n "$HAVE_CAL" ]; then args+=(--throughput "$RUNNER_TEMP/calibration/throughput.json"); fi
+          python -m benchmarks.cloud.orchestrate "${args[@]}"
+          {
+            echo ""
+            echo "**Next step:** Actions → *Bench 2: execute (paid)* → Run workflow on \`main\` with"
+            echo "plan run id \`${GITHUB_RUN_ID}\`, plan hash \`$(cat "$RUNNER_TEMP/plan/plan_hash.txt")\`, the same budget, and \`EXECUTE\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check artifacts for credentials and checkpoints
+        run: python -m benchmarks.cloud.gha scan "$RUNNER_TEMP/plan"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: bench-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan/
+          retention-days: 30
+          if-no-files-found: error
