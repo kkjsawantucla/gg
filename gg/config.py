@@ -72,10 +72,23 @@ def _resolve_class(name: str):
 _COMMON = {"weight", "seed", "print_movie", "unique", "graph_filter"}
 
 
-def build_modifier(name: str, spec: dict, named: dict, graph: dict, built: dict):
-    """One modifier from its specification (``built`` holds modifiers defined earlier)."""
+def build_modifier(name: str, spec: dict, named: dict, graph: dict, built: dict, grammar=None):
+    """One modifier from its specification (``built`` holds modifiers defined earlier;
+    ``grammar``: the configuration's :class:`gg.transform.grammar.Grammar`, if any)."""
     spec = dict(spec)
     kw = {k: spec.pop(k) for k in list(spec) if k in _COMMON}
+    if "grammar" in spec:
+        from gg.transform.grammar import GrammarModifier  # pylint: disable=import-outside-toplevel
+
+        if grammar is None:
+            raise ValueError(f"modifier '{name}' uses 'grammar' but the configuration has no grammar: block")
+        target = spec.pop("grammar")
+        params = spec.pop("params", None)
+        if spec:
+            raise ValueError(f"Unknown keys {sorted(spec)} for grammar modifier '{name}'")
+        kw.pop("print_movie", None)
+        kw.pop("unique", None)
+        return GrammarModifier(grammar, target, params=params, **kw)
     if "preset" in spec:
         preset = spec.pop("preset")
         if preset not in PRESETS:
@@ -112,16 +125,28 @@ def build_modifier(name: str, spec: dict, named: dict, graph: dict, built: dict)
     return instance
 
 
-def build_modifiers(config: Union[str, dict], named: Optional[dict] = None) -> dict:
-    """``{name: modifier}`` from a configuration file or dict (order preserved)."""
+def build_modifiers(config: Union[str, dict], named: Optional[dict] = None, base_dir: Optional[str] = None) -> dict:
+    """``{name: modifier}`` from a configuration file or dict (order preserved).
+
+    A ``grammar:`` block (rule libraries, rules, composites; see :mod:`gg.transform.grammar`)
+    makes its rules and composites usable as ``{grammar: <name>}`` modifiers; it shares the
+    configuration's ``graph`` connectivity policy and ``selections``."""
+    if base_dir is None and isinstance(config, str):
+        base_dir = os.path.dirname(os.path.abspath(config))
     cfg = load_config(config)
     graph = {"max_bond_ratio": 1.2, "max_bond": 0.0}
     graph.update(cfg.get("graph") or {})
     sel = dict(cfg.get("selections") or {})
     sel.update(named or {})
+    grammar = None
+    if cfg.get("grammar"):
+        from gg.transform.grammar import Grammar  # pylint: disable=import-outside-toplevel
+
+        gspec = {"graph": graph, "selections": sel, **dict(cfg["grammar"])}
+        grammar = Grammar(gspec, base_dir=base_dir)
     built = {}
     for name, spec in (cfg.get("modifiers") or {}).items():
-        built[name] = build_modifier(name, spec, sel, graph, built)
+        built[name] = build_modifier(name, spec, sel, graph, built, grammar)
     return built
 
 
