@@ -3,8 +3,7 @@ import argparse
 from ase.io import read
 from ase import Atoms
 
-from gg.modifiers import ModifierAdder
-from gg.transform import adsorb
+from gg.transform import adsorb, compose
 from gg.utils_graph import get_unique_atoms
 
 
@@ -36,7 +35,7 @@ direction = {"above": "z"}.get(args.dir, args.dir)
 top = {"depth": {"value": 1, "direction": direction}}
 addH = adsorb("H", 1, [1], {"and": [{"element": "O"}, top]}, print_movie=True, unique=False)
 addOH = adsorb("OH", 1, [1], {"and": [{"element": ["Al", "Si"]}, top]}, print_movie=True, unique=False)
-addH2O = ModifierAdder([addOH, addH], print_movie=True, unique=True, max_bond=2, max_bond_ratio=0.0, unique_method="H")
+addH2O = compose([addOH, addH], print_movie=True, unique=True, max_bond=2, max_bond_ratio=0.0, unique_method="H")
 
 print("Starting Loop")
 traj = []

@@ -303,9 +303,19 @@ def _check_modifier(name, spec, path, report, named, earlier, mu):
     if not isinstance(spec, dict):
         report.error(path, "a modifier must be a mapping with 'rule', 'preset' or 'type'")
         return
-    kinds = [k for k in ("rule", "rules", "preset", "type", "grammar") if k in spec]
+    kinds = [k for k in ("rule", "rules", "preset", "type", "grammar", "compose") if k in spec]
     if not kinds:
-        report.error(path, "needs one of 'rule'/'rules', 'preset', 'type' or 'grammar'")
+        report.error(path, "needs one of 'rule'/'rules', 'preset', 'compose', 'type' or 'grammar'")
+        return
+    if "compose" in spec:
+        if len(kinds) > 1:
+            report.error(path, f"'{kinds[0]}' and '{kinds[1]}' cannot be combined")
+            return
+        _unknown(report, path, set(spec) - {"compose"}, {"compose", "print_movie", "unique", "weight", "seed", "max_bond",
+                                                       "max_bond_ratio", "unique_method", "unique_depth"}, "compose key")
+        for k, m in enumerate(spec["compose"] or []):
+            if m not in earlier:
+                report.error(_p(_p(path, "compose"), k), f"'{m}' must be defined above '{name}'")
         return
     if "grammar" in spec:  # checked when the grammar is built (dry construction)
         _unknown(report, path, set(spec) - {"grammar", "params"} - _COMMON, {"grammar", "params"} | _COMMON,
@@ -347,13 +357,9 @@ def _check_modifier(name, spec, path, report, named, earlier, mu):
         report.error(_p(path, "type"), str(exc))
         return
     params = inspect.signature(cls.__init__).parameters
-    accepted = set(params) - {"self"} | _COMMON | {"type", "sites", "modifiers"}
+    accepted = set(params) - {"self"} | _COMMON | {"type", "sites"}
     if not any(p.kind == p.VAR_KEYWORD for p in params.values()):
         _unknown(report, path, spec, accepted, f"argument of {cls.__name__}")
-    if "modifiers" in spec:
-        for k, m in enumerate(spec["modifiers"] or []):
-            if m not in earlier:
-                report.error(_p(_p(path, "modifiers"), k), f"'{m}' must be defined above '{name}'")
     if "sites" in spec:
         check_selection(spec["sites"], _p(path, "sites"), report, named)
 

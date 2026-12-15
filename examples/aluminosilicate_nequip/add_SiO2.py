@@ -2,8 +2,7 @@ import os
 import argparse
 from ase.io import read
 from ase import Atoms
-from gg.modifiers import ModifierAdder
-from gg.transform import adsorb
+from gg.transform import adsorb, compose
 from gg.utils_graph import get_unique_atoms
 
 parser = argparse.ArgumentParser(description="Command line utilities")
@@ -32,9 +31,9 @@ direction = {"above": "z"}.get(args.dir, args.dir)
 top = {"depth": {"value": 1, "direction": direction}}
 addSi = adsorb("Si", 1, [1], {"and": [{"element": "O"}, top]}, print_movie=True, unique=False)
 addO = adsorb("O", 1, [1], {"and": [{"element": ["Al", "Si"]}, top]}, print_movie=True, unique=False)
-addSiO2_2 = ModifierAdder([addO, addSi, addO], print_movie=True, unique=True, max_bond=2, max_bond_ratio=0.0,
+addSiO2_2 = compose([addO, addSi, addO], print_movie=True, unique=True, max_bond=2, max_bond_ratio=0.0,
                           unique_method="Si")
-addSiO2 = ModifierAdder(
+addSiO2 = compose(
     [addO, addO, addSi],
     print_movie=True,
     unique=True,

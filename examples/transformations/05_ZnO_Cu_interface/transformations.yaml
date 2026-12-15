@@ -30,9 +30,9 @@ modifiers:
   Cu_adatom: {preset: adatom_extraction, element: Cu, within: substrate}
   Cu_row:    {preset: row_shift, select: top_Cu, direction: a, length: [0.4, 1.2]}
   shake_interface: {preset: region_rattle, select: interface, stdev: 0.1}
-  cluster_rotate:                       # the historical modifier, driven by the same selection
-    type: ClusterRotate
-    sites: overlayer
+  cluster_rotate:                       # collision-adjusting cluster rotation, driven by the same selection
+    preset: cluster_rotate
+    select: overlayer
     max_angle: 30
     rotate_vector: [0, 0, 1]
     contact_error: 0.25

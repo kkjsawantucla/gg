@@ -17,10 +17,11 @@ Format::
         coordination: [2, 3]
         surface: {surface: substrate}
       swap_O:
-        type: ModifierAdder
-        modifiers: [add_O, dissociate_water]       # names of modifiers defined above
+        compose: [add_O, dissociate_water]         # names of modifiers defined above, applied in sequence
 
-``type`` is a class name from :mod:`gg.modifiers` / :mod:`gg.crossover` or a dotted import path.
+``type`` is a class name from :mod:`gg.crossover` or a dotted import path; ``compose: [names]`` chains modifiers defined above
+(:class:`gg.transform.proposal.Compose`); the former ``gg.modifiers`` classes are the presets ``replace``, ``swap``, ``rattle``,
+``translate``, ``cluster_translate``, ``cluster_rotate``, ``add_fragment``, ``remove_fragment``.
 Further modifier families (``preset:``) are registered in :data:`PRESETS`.
 """
 
@@ -29,7 +30,6 @@ import os
 from typing import Optional, Union
 import numpy as np
 import yaml
-import gg.modifiers as gg_modifiers
 from gg.selection import SelectionSites
 from gg.transform.engine import TransformModifier
 
@@ -60,8 +60,6 @@ def _resolve_class(name: str):
     if "." in name:
         module, cls = name.rsplit(".", 1)
         return getattr(importlib.import_module(module), cls)
-    if hasattr(gg_modifiers, name):
-        return getattr(gg_modifiers, name)
     crossover = importlib.import_module("gg.crossover")
     if hasattr(crossover, name):
         return getattr(crossover, name)
@@ -105,11 +103,23 @@ def build_modifier(name: str, spec: dict, named: dict, graph: dict, built: dict,
         if spec:
             raise ValueError(f"Unknown keys {sorted(spec)} for transformation '{name}'")
         return TransformModifier(rules, named=named, **graph, **kw)
+    if "compose" in spec:
+        from gg.transform.proposal import Compose  # pylint: disable=import-outside-toplevel
+
+        parts = [built[m] for m in spec.pop("compose")]
+        for key in ("print_movie", "unique", "weight"):
+            if key in kw:
+                spec[key] = kw.pop(key)
+        kw.pop("graph_filter", None)
+        seed = kw.pop("seed", None)
+        instance = Compose(parts, **spec)
+        if seed is not None:
+            instance.seed = seed
+            instance.rng = np.random.default_rng(seed)
+        return instance
     if "type" not in spec:
-        raise ValueError(f"Modifier '{name}' needs 'rule', 'preset' or 'type'")
+        raise ValueError(f"Modifier '{name}' needs 'rule', 'preset', 'compose' or 'type'")
     cls = _resolve_class(spec.pop("type"))
-    if cls is gg_modifiers.ModifierAdder:
-        spec["modifier_instances"] = [built[m] for m in spec.pop("modifiers")]
     if "sites" in spec:
         spec["surface_sites"] = SelectionSites(spec.pop("sites"), named=named, **graph)
     for key in ("print_movie", "unique"):

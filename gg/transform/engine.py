@@ -42,7 +42,7 @@ import numpy as np
 from ase import Atoms
 from ase.data import covalent_radii
 from ase.geometry import get_distances, minkowski_reduce
-from gg.modifiers.modifiers import ParentModifier
+from gg.transform.proposal import ParentModifier
 from gg.reference import ReferenceError, get_ref_coeff  # pylint: disable=redefined-builtin
 from gg.selection import Context, ensure_ids, index_of_ids, lattice_direction, mic_vectors
 from gg.transform.patterns import Pattern
@@ -189,16 +189,38 @@ def _replace(state: _State, arg, rng):
 
 @register_action("swap")
 def _swap(state: _State, arg, rng):
+    """Exchange two atoms: ``[A, B]``, a list of pairs, or ``{atoms: [A, B], accommodate: true}`` where the atom of
+    the larger element is then moved along its free normal until its bonds to its neighbours have the bond length
+    sum of covalent radii (as the former ``Swap`` modifier)."""
+    accommodate = False
+    if isinstance(arg, dict):
+        accommodate, arg = bool(arg.get("accommodate", False)), arg["atoms"]
     pairs = [arg] if isinstance(arg[0], str) else arg
     pos = state.atoms.positions
+    moved = []
     for a, b in pairs:
         i, j = state.index(a), state.index(b)
         if state.atoms[i].symbol == state.atoms[j].symbol:
             raise TransformationError("swapping two atoms of the same element changes nothing")
         pos[[i, j]] = pos[[j, i]]
         state.mark([i, j])
+        moved.append((i, j))
     state.atoms.positions = pos
     state.invalidate()
+    if accommodate:
+        for i, j in moved:
+            r = covalent_radii[state.atoms.numbers]
+            big = i if r[i] >= r[j] else j
+            ctx = state.ctx()
+            nbrs = list(ctx.graph.neighbors(big))
+            if not nbrs:
+                continue
+            d = np.linalg.norm(mic_vectors(state.atoms, state.atoms.positions[big], state.atoms.positions[nbrs]), axis=1)
+            offset = float(np.mean(r[nbrs] + r[big] - d))
+            new = state.atoms.positions
+            new[big] = new[big] + free_direction(ctx, [big]) * offset
+            state.atoms.positions = new
+            state.invalidate()
 
 
 def _pick(positions, rng, what):
@@ -433,7 +455,7 @@ def _rattle(state: _State, arg, rng):
     idx = state.targets(arg)
     if not idx:
         raise TransformationError("nothing to rattle")
-    disp = rng.normal(0.0, float(arg.get("stdev", 0.1)), (len(idx), 3))
+    disp = rng.normal(0.0, float(arg.get("stdev", 0.1)) * getattr(state.rule, "rattle_scale", 1.0), (len(idx), 3))
     disp *= np.asarray(arg.get("axes", [1, 1, 1]), float)
     pos = state.atoms.positions
     pos[idx] += disp
@@ -480,7 +502,8 @@ def _counts(atoms: Atoms) -> dict:
 
 # ----------------------------------------------------------------------------- rule
 _RULE_KEYS = {"pattern", "actions", "expect", "composition", "protect", "contact_error", "max_matches",
-              "max_attempts", "name", "chemical_potential", "substrate_elements", "repeat", "max_search", "max_variants"}
+              "max_attempts", "name", "chemical_potential", "substrate_elements", "repeat", "max_search", "max_variants",
+              "samples"}
 
 
 class Rule:
@@ -642,7 +665,7 @@ class TransformModifier(ParentModifier):
         max_bond_ratio (float): connectivity criterion (see :mod:`gg.selection`).
         max_bond (float): connectivity criterion (see :mod:`gg.selection`).
         weight (float): modifier weight for ``Gcbh``.
-        seed (int): private random stream (see :class:`~gg.modifiers.modifiers.ParentModifier`).
+        seed (int): private random stream (see :class:`~gg.transform.proposal.ParentModifier`).
         print_movie (bool): return one candidate per match (all rules) instead of one random one.
         unique (bool): with ``print_movie``, keep only graph-unique candidates.
         graph_filter (bool): whether ``Gcbh`` may discard proposals whose graph was visited.
@@ -669,6 +692,24 @@ class TransformModifier(ParentModifier):
         self.print_movie = print_movie
         self.unique = unique
         self._graph_filter = graph_filter
+
+    def _rattles(self) -> list:
+        return [arg for r in self.rules for name, arg in r.actions if name == "rattle"]
+
+    @property
+    def stdev(self) -> float:
+        """Rattle amplitude (A) of a rattle modifier (``Gcbh`` scales it with ``stagnation.rattle_scale``); modifiers
+        without a rattle action have no such attribute. Scaling does not change the rule definition or its hash."""
+        args = self._rattles()
+        if not args:
+            raise AttributeError("stdev")
+        return float(args[0].get("stdev", 0.1)) * getattr(self.rules[0], "rattle_scale", 1.0)
+
+    @stdev.setter
+    def stdev(self, value: float):
+        base = float(self._rattles()[0].get("stdev", 0.1))
+        for r in self.rules:
+            r.rattle_scale = float(value) / base
 
     @property
     def graph_filter(self) -> bool:
@@ -756,10 +797,11 @@ class TransformModifier(ParentModifier):
                         except TransformationError:
                             continue
                     continue
-                try:
-                    movie.append(self._apply_repeated(rule, self.atoms, match))
-                except TransformationError:
-                    continue
+                for _ in range(int(rule.spec.get("samples", 1))):  # stochastic moves: several independent draws
+                    try:
+                        movie.append(self._apply_repeated(rule, self.atoms, match))
+                    except TransformationError:
+                        continue
         if not movie:
             raise TransformationError("no valid candidate")
         if self.unique:

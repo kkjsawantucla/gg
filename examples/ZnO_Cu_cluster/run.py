@@ -1,5 +1,4 @@
 from gg.gcbh import Gcbh
-from gg.predefined_sites import FlexibleSites
 from ase.io import read
 from mace.calculators import mace_mp
 
@@ -11,12 +10,9 @@ for a in atoms:
     if a.symbol in ['Zn','O','H']:
         a.tag=-1
 
-FS = FlexibleSites(tag=-1)
-FS2 = FlexibleSites(constraints=True,com=0.75)
 
 # Build Modifiers for the system (fragment placement / removal through the unified transformation engine)
-from gg.modifiers import ClusterRotate, ClusterTranslate, ModifierAdder, Replace
-from gg.transform import adsorb, desorb
+from gg.transform import adsorb, desorb, compose, replace, cluster_rotate, cluster_translate
 from ase.io import read as read_atoms
 
 def on(*elements):
@@ -26,16 +22,16 @@ def on(*elements):
 #Add,Remove,Swap O
 addO = adsorb("O", 1, [2, 3], on("Cu", "Zn"))
 remO = desorb("O")
-swapO = ModifierAdder([addO, remO], unique_method="O")
+swapO = compose([addO, remO], unique_method="O")
 
 #Add,Remove,Swap H
 addH = adsorb("H", 1, [1, 2, 3], on("Cu", "O"))
 remH = desorb("H")
-swapH = ModifierAdder([addH, remH], unique_method="H")
+swapH = compose([addH, remH], unique_method="H")
 
 #Rotate, Translate Clusters
-clstr_rot = ClusterRotate(FS,contact_error=0.25,rotate_vector=(0,0,1),nmovie=2)
-clstr_trans = ClusterTranslate(FS,contact_error=0.2,nmovie=2)
+clstr_rot = cluster_rotate({"tag": -1}, contact_error=0.25, rotate_vector=(0,0,1), nmovie=2)
+clstr_trans = cluster_translate({"tag": -1}, contact_error=0.2, nmovie=2)
 
 #Add ZnOH, anchored through Zn
 adsZnOH = read_atoms('POSCAR_ZnOH')
@@ -51,12 +47,12 @@ remH2O = desorb("H2O")
 #Add, Remove, Swap Formate (bidentate through both O)
 addHCOO = adsorb("HCOO", 2, [1, 2, 3], on("Cu", "Zn"))
 remHCOO = desorb("HCOO")
-swapHCOO = ModifierAdder([addHCOO, remHCOO], unique_method="C")
+swapHCOO = compose([addHCOO, remHCOO], unique_method="C")
 
 #Move, Remove Zn
-repl_Cu = Replace(FS2,to_del="Cu",with_replace="Zn", unique_method = "Zn")
+repl_Cu = replace("Cu", "Zn")
 remZn = desorb("Zn")
-repl_Zn = Replace(FS2,to_del="Zn",with_replace="Cu", unique_method = "Zn")
+repl_Zn = replace("Zn", "Cu")
 
 G = Gcbh(atoms,config_file='input.yaml',restart=True)
 G.add_modifier(addO,'Add O')

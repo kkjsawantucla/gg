@@ -31,10 +31,8 @@ from gg.crossover import CutSplice
 from gg.descriptors import sorted_distance_descriptor, sorted_distance_metric
 from gg.memory import SearchMemory
 from gg.network import Network
-from gg.modifiers import Replace, Rattle
-from gg.transform import adsorb, desorb
+from gg.transform import adsorb, desorb, replace, rattle
 from gg.population import Population, PopulationConfig, PopulationWalker
-from gg.predefined_sites import FlexibleSites
 
 N_WALKERS = 4
 EPOCH_EVALS = 50
@@ -75,13 +73,12 @@ def _build(system, ctx, crossover, extra):
     with open("input.yaml", "w") as f:
         yaml.safe_dump({**COMMON, "chemical_potential": mu, "seed": ctx.seed, **extra}, f)
     bh = PopulationWalker(s, logfile=None, config_file="input.yaml", **ctx.walker_kwargs())
-    sites = FlexibleSites(constraints=True)
     for sp in mu:
         bh.add_modifier(adsorb(sp, 1, coord, {"element": "Cu", "depth": 1}), f"add {sp}")
         bh.add_modifier(desorb(sp), f"remove {sp}")
     if system == "emt":
-        bh.add_modifier(Replace(sites, "O", "H"), "replace O->H")
-    bh.add_modifier(Rattle(sites, stdev=0.1), "rattle")
+        bh.add_modifier(replace("O", "H"), "replace O->H")
+    bh.add_modifier(rattle(0.1), "rattle")
     if crossover and ctx.elite_file:
         bh.add_modifier(CutSplice(ctx.elite_file, ["Cu"], mu), "crossover")
     return bh

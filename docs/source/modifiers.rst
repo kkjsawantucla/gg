@@ -13,7 +13,7 @@ New chemical moves do not need a new class: describe them as declarative rules (
 :doc:`transformation_presets`). Every modifier on this page can also be created from YAML
 (``type: Rattle`` ..., or ``preset: add_fragment``) and can take its sites from the selection language through
 :class:`gg.selection.SelectionSites` (:doc:`selection`). The ``TransformModifier`` produced by a rule
-is an ordinary modifier: it works with ``ModifierAdder``, the modifier policies, population walkers,
+is an ordinary modifier: it works with ``compose``, the modifier policies, population walkers,
 checkpoints and the visited-structure filter.
 
 Faster proposals: ``lazy=True``
@@ -55,126 +55,42 @@ ordinary modifiers (``TransformModifier``).
 In a configuration file use ``preset: add_fragment`` / ``preset: remove_fragment`` (see
 :func:`gg.transform.presets.add_fragment_preset`).
 
-Replace Atoms/Molecules
------------------------
+Replace, swap, rattle, translate, clusters, composition
+-------------------------------------------------------
 
-Remove an adsorbate from the surface
-
-.. code-block:: python
-
-  from gg.modifiers import Replace
-  from gg.predefined_sites import FlexibleSites
-  from ase.io import read
-
-  FS = FlexibleSites(constraints=True,max_bond_ratio=1.2) #Define class to figure out surface
-  remove_OH = Replace(FS, to_del="OH", with_replace="NO", print_movie=True)
-
-  atoms = read("POSCAR_with_OH") #The atoms object that has OHs to be removed
-  modified_atoms = remove_OH.get_modified_atoms(atoms) #Atoms with the adsorbate
-
-.. autoclass:: gg.modifiers.modifiers.Replace
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-Swap Atoms
------------------------
-
-Swap two atoms on the surface
+The remaining 0.8 classes (``Replace``, ``Swap``, ``Rattle``, ``Translate``, ``ClusterRotate``, ``ClusterTranslate``,
+``ModifierAdder``) were migrated in 0.9; ``gg.modifiers`` no longer exists. Each is a factory in :mod:`gg.transform`
+returning a ``TransformModifier`` (or :class:`~gg.transform.proposal.Compose`); ``select`` is a selection
+(:doc:`selection`), the default is every free (unconstrained) atom.
 
 .. code-block:: python
 
-  from gg.modifiers import Swap
-  from gg.predefined_sites import FlexibleSites
-  from ase.io import read
+  from gg.transform import replace, swap, rattle, translate, cluster_rotate, cluster_translate, compose
 
-  FS = FlexibleSites(constraints=True,max_bond_ratio=1.2) #Define class to figure out surface
-  swap = Swap(FS, swap_sym=["Pt","Au"], print_movie=True)
+  replace_CO_NO = replace("CO", "NO", print_movie=True, unique=True)    # one-atom -> one-atom keeps the atom id
+  swap_PtAu = swap(["Pt", "Au"], select={"depth": 1}, print_movie=True)  # random pair of symbols, or indices=[i, j]
+  shake = rattle(0.05, select={"element": "Cu"})
+  hop = translate(translate_axes=(True, True, False), max_translate=(1.5, 1.5, 0.0), element=["O"], pick_random=True)
+  rotate = cluster_rotate({"tag": -1}, contact_error=0.2, rotate_vector=(0, 0, 1), nmovie=2)
+  slide = cluster_translate({"tag": -1}, max_displace=1.0)
+  add_H2O = compose([adsorb("OH", 1, [1], surface), adsorb("H", 1, [1], surface)], print_movie=True, unique=True)
 
-  atoms = read("POSCAR_PtAu") #The atoms object with Pt and Au that can be swapped
-  modified_atoms = swap.get_modified_atoms(atoms) #Atoms with the adsorbate
+====================================  =================================================================
+0.8                                   0.9
+====================================  =================================================================
+``Replace(sites, to_del, with)``      ``replace(to_del, with, select=...)`` (action ``replace_fragment`` / ``replace``)
+``Swap(sites, swap_sym, swap_ind)``   ``swap(symbols, indices, select, accommodate)`` (action ``swap``)
+``Rattle(sites, stdev)``              ``rattle(stdev, select)`` (action ``rattle``)
+``Translate(sites, ...)``             ``translate(translate_axes, max_translate, element, pick_random, select)``
+``ClusterRotate(sites, ...)``         ``cluster_rotate(select, max_angle, rotate_vector, nmovie, contact_error)``
+``ClusterTranslate(sites, ...)``      ``cluster_translate(select, max_displace, allowed_direction, nmovie, contact_error)``
+``ModifierAdder([...])``              ``compose([...])`` / YAML ``compose: [names]``
+``lazy`` (``Swap``)                   not needed: a random match is drawn and only that candidate is built
+====================================  =================================================================
 
-.. autoclass:: gg.modifiers.modifiers.Swap
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-Cluster Rotate
------------------------
-
-Rotate a cluster of atoms
-
-Make sure to tag the cluster atoms using atom.tag = -1
-
-.. code-block:: python
-
-  from gg.modifiers import ClusterRotate
-  from gg.predefined_sites import FlexibleSites
-  from ase.io import read
-
-  atoms = read("POSCAR_Pt_TiO2")
-  for a in atoms:
-    if a.symbol=='Pt':
-      a.tag=-1
-  FS = FlexibleSites(tag=-1)
-  rotate = ClusterRotate(FS,contact_error=0.2,rotate_vector=(0,0,1))
-  modified_atoms = rotate.get_modified_atoms(atoms)
-
-.. autoclass:: gg.modifiers.cluster.ClusterRotate
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-Cluster Translate
------------------------
-
-Translate a cluster of atoms
-
-Make sure to tag the cluster atoms using atom.tag = -1
-
-.. code-block:: python
-
-  from gg.modifiers import ClusterTranslate
-  from gg.predefined_sites import FlexibleSites
-  from ase.io import read
-
-  atoms = read("POSCAR_Pt_TiO2")
-  for a in atoms:
-    if a.symbol=='Pt':
-      a.tag=-1
-  FS = FlexibleSites(tag=-1)
-  trans = ClusterTranslate(FS,contact_error=0.2)
-  modified_atoms = trans.get_modified_atoms(atoms)
-
-.. autoclass:: gg.modifiers.cluster.ClusterTranslate
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-
-Modifier Adder
------------------------
-
-Combine multiple modifiers into a single sequential modifier. The following example shows how two add modifiers can be combined to create a new dissociatively H2O adsorption modifier.
-
-.. code-block:: python
-
-  from gg.modifiers import ModifierAdder
-  from gg.transform import adsorb
-  from ase.build import fcc111
-
-  atoms = fcc111("Pt", size=(3, 3 , 4), vacuum=10.0)
-
-  add_H = adsorb("H", 1, [1], {"element": ["Pt", "O"], "depth": 1}, print_movie=True)
-  add_OH = adsorb("OH", 1, [1], {"element": "Pt", "depth": 1}, print_movie=True)
-  add_H2O = ModifierAdder([add_OH, add_H], print_movie=True, unique=True)
-
-  modified_atoms = add_H2O.get_modified_atoms(atoms)
-
-.. autoclass:: gg.modifiers.modifiers.ModifierAdder
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
+In YAML use the presets of the same names (``preset: swap`` ...) and ``compose:``. Cluster moves keep the
+collision-adjusting helpers of the old classes (:mod:`gg.utils_cluster`); the rotation normal defaults to the plane
+through the support atoms bonded to the cluster.
 
 Creating New Modifiers with ParentModifier
 ------------------------------------------
@@ -187,7 +103,7 @@ Use this pattern:
 .. code-block:: python
 
   from ase import Atoms
-  from gg.modifiers.modifiers import ParentModifier
+  from gg.transform.proposal import ParentModifier
   from gg.utils import NoReasonableStructureFound
 
   class RaiseTopLayer(ParentModifier):
@@ -239,7 +155,7 @@ For modifiers that can return many candidates (``print_movie=True`` workflows), 
 
 This pattern ensures your custom modifier honors ``unique_method`` and ``unique_depth`` consistently.
 
-.. autoclass:: gg.modifiers.modifiers.ParentModifier
+.. autoclass:: gg.transform.proposal.ParentModifier
   :members: get_modified_atoms, atoms
   :undoc-members:
   :show-inheritance:

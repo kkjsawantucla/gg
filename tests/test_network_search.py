@@ -5,8 +5,7 @@ from ase.build import fcc111
 from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 from gg.gcbh import Gcbh
-from gg.modifiers import Rattle
-from gg.transform import adsorb, desorb
+from gg.transform import adsorb, desorb, rattle
 from gg.network import Network
 from gg.population import Population, PopulationConfig, PopulationWalker, working_directory
 from gg.predefined_sites import FlexibleSites
@@ -26,7 +25,7 @@ def _mods(bh):
     sites = FlexibleSites(constraints=True)
     bh.add_modifier(adsorb("O", 1, [1, 2, 3], {"element": "Cu", "depth": 1}), "add")
     bh.add_modifier(desorb("O"), "remove")
-    bh.add_modifier(Rattle(sites, stdev=0.05), "rattle")
+    bh.add_modifier(rattle(0.05), "rattle")
 
 
 def _run(directory, network, steps=6, restart=False):

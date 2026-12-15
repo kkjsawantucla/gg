@@ -16,8 +16,19 @@ Migration notes (0.9)
   :doc:`modifiers`. ``lazy`` / ``unique_method`` / ``normal_method`` / ``ads_dist`` / ``ads_rotate`` have no equivalent:
   sampling is lazy by construction, heights follow ``site.height`` / the bond rule, orientation is ``placement.orientation``.
   Candidate sets differ from 0.8 where 0.8 was wrong (see :doc:`molecular_placement`).
-* ``Replace`` and ``Swap`` inherit an internal ``SubgraphModifier`` (the matching code of the old ``Remove``); ``Rattle``,
-  ``Translate``, ``ClusterTranslate``, ``ClusterRotate`` and ``ModifierAdder`` are unchanged.
+* **The ``gg.modifiers`` package is gone.** ``ParentModifier`` lives in :mod:`gg.transform.proposal`; ``Replace``, ``Swap``,
+  ``Rattle``, ``Translate``, ``ClusterRotate``, ``ClusterTranslate`` and ``ModifierAdder`` are the ``TransformModifier``
+  factories ``replace``, ``swap``, ``rattle``, ``translate``, ``cluster_rotate``, ``cluster_translate`` and ``compose``
+  (:class:`~gg.transform.proposal.Compose`) in :mod:`gg.transform`; YAML: the presets of the same names and ``compose: [names]``
+  instead of ``type: ModifierAdder``. ``Sites`` objects are replaced by ``select`` (a selection; default: all free atoms).
+  Differences: ``Swap`` selects atoms through the selection (``com`` filters have no equivalent; ``{depth: 1}`` is the exposed
+  layer) and accommodates the larger atom along its free normal as before; ``Replace`` of one atom by one atom changes the
+  element in place (same atom id), molecule replacement is centred on the old molecule; ``lazy`` / ``unique_method`` /
+  ``unique_depth`` on the individual moves are gone (a random match is drawn and only it is built;
+  ``compose`` and ``print_movie`` keep ``unique_method``). Counts of ``print_movie`` candidates therefore differ from 0.8
+  (e.g. the Au/Cu swap example: 5 -> 4 unique structures).
+* ``TransformModifier`` of a rattle rule has ``stdev`` (``stagnation.rattle_scale`` still works; scaling does not change the
+  rule hash).
 * ``TransformModifier(print_movie=True)`` now enumerates every placement of a fragment action (not one random draw per
   match); ``max_variants`` bounds it.
 

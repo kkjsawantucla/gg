@@ -48,7 +48,7 @@ import numpy as np
 import yaml
 from ase import Atoms
 from gg.graph import ConnectivityPolicy
-from gg.modifiers.modifiers import ParentModifier
+from gg.transform.proposal import ParentModifier
 from gg.selection import ensure_ids, index_of_ids
 from gg.transform.engine import Rule, TransformationError, definition_hash
 from gg.transform.patterns import Pattern

@@ -113,8 +113,7 @@ def test_translated_parent_is_aligned():
 def test_crossover_inside_a_population(tmp_path):
     import yaml
     from ase.calculators.emt import EMT
-    from gg.modifiers import Rattle
-    from gg.transform import adsorb, desorb
+    from gg.transform import adsorb, desorb, rattle
     from gg.population import Population, PopulationConfig, PopulationWalker
     from gg.predefined_sites import FlexibleSites
 
@@ -129,7 +128,7 @@ def test_crossover_inside_a_population(tmp_path):
         sites = FlexibleSites(constraints=True)
         bh.add_modifier(adsorb("O", 1, [1, 2, 3], {"element": "Cu", "depth": 1}), "add")
         bh.add_modifier(desorb("O"), "remove")
-        bh.add_modifier(Rattle(sites, stdev=0.05), "rattle")
+        bh.add_modifier(rattle(0.05), "rattle")
         bh.add_modifier(CutSplice(ctx.elite_file, ["Cu"], {"O": -4.5}, weight=2.0), "crossover")
         return bh
 

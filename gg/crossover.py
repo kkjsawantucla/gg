@@ -32,7 +32,7 @@ from ase.neighborlist import neighbor_list
 from gg.selection import ensure_ids
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
-from gg.modifiers.modifiers import ParentModifier
+from gg.transform.proposal import ParentModifier
 from gg.reference import ReferenceError, get_ref_coeff  # pylint: disable=redefined-builtin
 from gg.utils import NoReasonableStructureFound, check_contact
 
@@ -175,7 +175,7 @@ class CutSplice(ParentModifier):
             element occurs in the substrate and in the adsorbates.
         chemical_potential (dict, optional): reservoirs; offspring whose composition is not representable
             (``get_ref_coeff``) are rejected here, not by the walker.
-        weight, seed: as :class:`~gg.modifiers.modifiers.ParentModifier`.
+        weight, seed: as :class:`~gg.transform.proposal.ParentModifier`.
         bond_ratio, width, contact_error, align_tol: see :func:`cut_splice`.
         max_tries (int): draws before giving up.
         min_distance (float): partners whose sorted-distance descriptor is within this distance (A) of A are

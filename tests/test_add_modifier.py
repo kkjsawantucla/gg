@@ -9,8 +9,7 @@ import pytest
 from ase import Atoms
 from ase.build import fcc111, add_adsorbate
 from ase.io import read
-from gg.modifiers import ModifierAdder
-from gg.transform import adsorb
+from gg.transform import adsorb, compose
 
 AU = {"element": "Au", "depth": 1}
 
@@ -54,6 +53,6 @@ def test_add_formate(slab_with_multiple_co):
 def test_add_H2O_dissociatively(slab_with_si_alumina):
     add_oh = adsorb("OH", 1, [1], {"element": ["Al", "Si"], "depth": 1}, print_movie=True, unique=True)
     add_h = adsorb("H", 1, [1], {"element": "O", "depth": 1}, print_movie=True, unique=True)
-    both = ModifierAdder([add_oh, add_h], print_movie=True, unique=True).get_modified_atoms(slab_with_si_alumina)
+    both = compose([add_oh, add_h], print_movie=True, unique=True).get_modified_atoms(slab_with_si_alumina)
     assert len(both) == 33
     assert all(len(s) == len(slab_with_si_alumina) + 3 for s in both)

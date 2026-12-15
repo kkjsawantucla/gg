@@ -57,7 +57,7 @@ Attaching modifiers to GCBH
 ``Gcbh`` needs at least one structure modifier before ``run(...)`` can sample new structures.
 Attach modifiers with ``add_modifier(instance, name)`` where:
 
-* ``instance`` is a modifier object (for example ``adsorb(...)`` / ``desorb(...)`` fragment modifiers, ``Replace``, ``Swap``, or ``ModifierAdder``).
+* ``instance`` is a modifier object (for example ``adsorb(...)`` / ``desorb(...)`` fragment modifiers, ``replace``, ``swap``, ``rattle`` ... or ``compose``).
 * ``name`` is a unique label used in logs and for adaptive modifier weighting.
 
 If a duplicate ``name`` is provided, ``Gcbh`` raises an error.

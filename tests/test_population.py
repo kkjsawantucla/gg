@@ -7,8 +7,7 @@ from ase.build import fcc111
 from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 from gg.gcbh import Gcbh
-from gg.modifiers import Rattle
-from gg.transform import adsorb, desorb
+from gg.transform import adsorb, desorb, rattle
 from gg.population import Population, PopulationConfig, PopulationWalker, EliteSet, working_directory
 from gg.predefined_sites import FlexibleSites
 
@@ -30,7 +29,7 @@ def factory(ctx):
     sites = FlexibleSites(constraints=True)
     bh.add_modifier(adsorb("O", 1, [1, 2, 3], {"element": "Cu", "depth": 1}), "add")
     bh.add_modifier(desorb("O"), "remove")
-    bh.add_modifier(Rattle(sites, stdev=0.05), "rattle")
+    bh.add_modifier(rattle(0.05), "rattle")
     return bh
 
 
@@ -48,7 +47,7 @@ def test_walker_without_sharing_is_bit_identical_to_gcbh(tmp_path):
             sites = FlexibleSites(constraints=True)
             bh.add_modifier(adsorb("O", 1, [1, 2, 3], {"element": "Cu", "depth": 1}), "add")
             bh.add_modifier(desorb("O"), "remove")
-            bh.add_modifier(Rattle(sites, stdev=0.05), "rattle")
+            bh.add_modifier(rattle(0.05), "rattle")
             bh.run(steps=6)
             out.append((bh.c["fe"], bh.c["fe_min"], bh.c["n_evals"], np.round(bh.atoms.positions, 8).tolist()))
     assert out[0] == out[1]

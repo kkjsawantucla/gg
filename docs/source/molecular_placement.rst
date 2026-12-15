@@ -298,6 +298,5 @@ Limitations and open items
   anchor sets that would need the opposite order are rejected as pointing into the surface (see the ZnOH test).
 * Site normals use the free-direction of the site atoms; strongly corrugated or concave surfaces may need
   ``orientation: sampled`` and a larger ``contact_error`` tolerance.
-* ``Add``, ``AddBi`` and ``Remove`` are retired (:doc:`migration`). ``Replace`` and ``Swap`` still sit on an internal
-  subgraph-matching base class, and ``Rattle``, ``Translate``, ``ClusterTranslate``, ``ClusterRotate`` and
-  ``ModifierAdder`` are unchanged: they are not molecular placement and have not been moved to the grammar.
+* The whole ``gg.modifiers`` package is retired (:doc:`migration`); ``Replace``/``Swap``/``Rattle``/``Translate``/cluster moves/
+  ``ModifierAdder`` are factories on the same engine (:doc:`modifiers`).

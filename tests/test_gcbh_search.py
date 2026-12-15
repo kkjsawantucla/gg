@@ -11,8 +11,7 @@ from ase.constraints import FixAtoms
 from ase.io import read
 from ase.optimize import BFGS
 from gg.gcbh import Gcbh, GcbhFlexOpt, metropolis_probability
-from gg.modifiers import Rattle
-from gg.transform import adsorb, desorb
+from gg.transform import adsorb, desorb, rattle
 from gg.predefined_sites import FlexibleSites
 
 CONFIG = """
@@ -48,7 +47,7 @@ def make(config=CONFIG, restart=False, optimizer=BFGS, modifiers=("add", "remove
         bh.add_modifier(desorb("O"), "remove")
         bh.add_modifier(desorb("H"), "remove H")
     if "rattle" in modifiers:
-        bh.add_modifier(Rattle(sites, stdev=0.05), "rattle")
+        bh.add_modifier(rattle(0.05), "rattle")
     return bh
 
 

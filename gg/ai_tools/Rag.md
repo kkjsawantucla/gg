@@ -48,11 +48,9 @@ Use these patterns to tailor site selection to a new system:
 Modifiers operate on `ase.Atoms` and return a list of modified structures:
 - `gg.transform.adsorb(species, denticity, coordination, surface)` (mono-/bi-/N-dentate adsorption; replaces the retired `Add`/`AddBi`)
 - `gg.transform.desorb(species, external=...)` (fragment removal; replaces the retired `Remove`)
-- `gg.modifiers.modifiers.Replace`
-- `gg.modifiers.modifiers.Swap`
-- `gg.modifiers.cluster.ClusterRotate`
-- `gg.modifiers.cluster.ClusterTranslate`
-- `gg.modifiers.modifiers.ModifierAdder` (compose modifiers)
+- `gg.transform.replace`, `swap`, `rattle`, `translate` (element changes, exchanges, displacements)
+- `gg.transform.cluster_rotate`, `cluster_translate` (rigid cluster moves)
+- `gg.transform.compose` (apply modifiers in sequence)
 
 Each modifier exposes `get_modified_atoms(atoms)`.
 

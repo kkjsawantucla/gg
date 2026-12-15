@@ -67,7 +67,7 @@ lazy / exhaustive / unique / bounded-batch modes with explicit budgets. The gram
 diffusion), `pattern: {fragment: ...}` with external-neighbour restrictions, the `bundled:fragments` rule library,
 molecular provenance in the configuration-space network (`gg.molecular_network`) and fragment-based gas deletion in
 `Gcbh`. See `docs/source/molecular_placement.rst`, `examples/molecular/` and `benchmarks/molecular_placement.py`.
-`Add`, `AddBi` and `Remove` are retired in favour of `gg.transform.adsorb` / `desorb`; the audit found defects in them
+The `gg.modifiers` package is retired: `Add`/`AddBi`/`Remove` are `gg.transform.adsorb` / `desorb`, and `Replace`, `Swap`, `Rattle`, `Translate`, `ClusterRotate`, `ClusterTranslate`, `ModifierAdder` are `replace`, `swap`, `rattle`, `translate`, `cluster_rotate`, `cluster_translate`, `compose`; the audit found defects in them
 (oblique-cell minimum image, spurious hollow sites, bridge reference point) that are documented there.
 
 ## What is new in 0.8: periodic graph grammar and configuration-space networks

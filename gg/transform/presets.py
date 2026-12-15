@@ -411,3 +411,51 @@ def remove_fragment_preset(species, external=None, region=None, select="one", ov
     name = species if isinstance(species, str) else "fragment"
     return _rule(f"remove {name}", {"fragment": frag},
                  [{"remove_fragment": {"select": select, "overlap": overlap}}], extra)
+
+
+# ----------------------------------------------------------------------------- former gg.modifiers (0.9)
+def _specs(modifier):
+    return [r.spec for r in modifier.rules]
+
+
+@register_preset("replace")
+def replace_preset(to_del, with_replace, select=None):
+    """Replace instances of one species by another (element change in place for single atoms)."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.replace(to_del, with_replace, select))
+
+
+@register_preset("swap")
+def swap_preset(symbols=None, indices=None, select=None, accommodate=True):
+    """Exchange two atoms of different elements (a random pair of ``symbols``) or the two ``indices``."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.swap(symbols, indices, select, accommodate))
+
+
+@register_preset("rattle")
+def rattle_preset(stdev=0.01, select=None):
+    """Gaussian displacement of the selected free atoms."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.rattle(stdev, select))
+
+
+@register_preset("translate")
+def translate_preset(translate_axes=(True, True, True), max_translate=(0.2, 0.2, 0.2), element=None, pick_random=False,
+                     select=None):
+    """Rigid translation of the selected atoms (or one random atom)."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.translate(translate_axes, max_translate, element, pick_random, select))
+
+
+@register_preset("cluster_translate")
+def cluster_translate_preset(select, max_displace=5.0, allowed_direction=(True, True, False), nmovie=1, contact_error=0.2):
+    """Translate a cluster and re-seat it on its support."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.cluster_translate(select, max_displace, allowed_direction, nmovie, contact_error))
+
+
+@register_preset("cluster_rotate")
+def cluster_rotate_preset(select, max_angle=180.0, rotate_vector=None, nmovie=1, contact_error=0.2):
+    """Rotate a cluster about its support normal (or ``rotate_vector``)."""
+    from gg.transform import moves  # pylint: disable=import-outside-toplevel
+    return _specs(moves.cluster_rotate(select, max_angle, rotate_vector, nmovie, contact_error))

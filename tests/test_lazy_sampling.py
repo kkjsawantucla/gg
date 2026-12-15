@@ -10,8 +10,7 @@ import numpy as np
 import pytest
 from scipy.stats import chi2
 from ase.build import add_adsorbate, fcc111
-from gg.modifiers import Swap
-from gg.transform import adsorb
+from gg.transform import adsorb, swap
 from gg.predefined_sites import FlexibleSites
 from gg.utils import NoReasonableStructureFound
 
@@ -62,15 +61,14 @@ def test_adsorption_draw_is_uniform_over_the_enumerated_candidates(slab):
         assert_uniform_over_valid(all_, mod, slab, per_candidate=12)
 
 
-def test_swap_lazy_draws_only_candidates_of_the_full_enumeration():
+def test_swap_draw_is_uniform_over_the_enumerated_candidates():
     s = fcc111("Pt", (3, 3, 2), vacuum=6.0)
     for i in [a.index for a in s if a.tag == 1][:3]:
         s[i].symbol = "Cu"  # different covalent radii: the candidate set does not depend on draw order
-    sites = sites_all(s, 0.3)
-    all_ = Swap(sites, ["Pt", "Cu"], print_movie=True, unique=False)
+    all_ = swap(["Pt", "Cu"], select="all", print_movie=True, unique=False)
     all_.set_rng(np.random.default_rng(0))
     valid = {key(a) for a in all_.get_modified_atoms(s)}
-    lazy = Swap(sites, ["Pt", "Cu"], lazy=True)
+    lazy = swap(["Pt", "Cu"], select="all")
     lazy.set_rng(np.random.default_rng(1))
     drawn = [key(lazy.get_modified_atoms(s)) for _ in range(12 * len(valid))]
     assert set(drawn) <= valid and len(set(drawn)) >= 0.9 * len(valid)
