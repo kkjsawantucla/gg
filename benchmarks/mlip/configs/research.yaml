@@ -1,0 +1,27 @@
+# Research campaign: NEVER executed automatically. Requires an explicitly authorized budget (--max-budget-usd) and
+# a completed pilot calibration. At least five independent paired seeds per method, matched force-evaluation budgets.
+campaign: research
+cap_usd: 0.0             # no budget until explicitly raised after the pilot
+stages:
+  search: {max_usd: 0.0, kinds: [search], requires_measured_throughput: true, min_seeds: 5}
+  placement: {max_usd: 0.0, kinds: [placement], requires_measured_throughput: true, min_seeds: 5}
+calculator: {model: mace-mh-1, head: oc20_usemppbe, dtype: float64}
+relax: {fmax: 0.05, steps: 500, optimizer: bfgs}
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+placement:
+  systems: [oh-cu111, formate-cu111, co3-mgo100, znoh-cu111, sio4-silica]
+  methods: [legacy, rigid, flexible, uniform, dfs, random_geometric]
+  n_candidates: 50
+sampling:
+  cases: [hcoo-bidentate-cu111-3x3, co3-tridentate-cu111-3x3]
+  n_samples: 20000
+search:
+  systems: [cu13, cu38, cuau38, o-cu111, oh-cu111, formate-cu111]
+  methods: [conventional_bh, graph_fixed, graph_fixed_ucb, random_gcbh, grammar_gcbh, grammar_ucb, grammar_thompson, network_explore, population, descriptor_novelty]
+  budget: 5000
+descriptor:
+  systems: [o-cu111, formate-cu111]
+  arms: [random, bandit, novelty, bandit+descriptor]
+  budget: 5000
+cost:
+  seconds_per_force_eval: {cpu: 1.0, gpu: 0.1}

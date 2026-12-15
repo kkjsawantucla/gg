@@ -1,21 +1,44 @@
+# A. Offline CI: ordinary pushes and pull requests (including forks). No secrets, no environment, no cloud access:
+# this workflow can never start paid compute. Third-party actions are pinned to reviewed commit SHAs.
 name: CI
 on:
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # the placement benchmark exports the pinned gg 0.8.0 commit for the legacy baseline
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
-          cache: pip
-      - name: Install (core only, no AI extras)
-        run: pip install ".[test]"
+      - name: Install (core only, pinned; no MLIP, no Modal SDK)
+        run: pip install -c benchmarks/requirements/offline.txt ".[test]"
       - name: Scientific regression tests (EMT / analytic, no network)
-        run: pytest
+        run: pytest --ignore=tests/test_bench_cloud.py --ignore=tests/test_mlip_benchmarks.py
+      - name: Offline benchmark, budget, ledger, manifest and mocked-Modal tests
+        run: pytest -v tests/test_bench_cloud.py tests/test_mlip_benchmarks.py
+      - name: MLIP benchmark smoke campaign (EMT, CPU, offline, zero cloud cost)
+        run: python -m benchmarks.mlip.run --campaign smoke --device cpu --out "$RUNNER_TEMP/mlip_smoke"
+      - name: Pilot planning dry run (calibration manifest; nothing is submitted)
+        run: python -m benchmarks.cloud.orchestrate plan --campaign pilot --stage calibration --budget-usd 0.5 --out "$RUNNER_TEMP/plan"
+      - name: Paid stages refuse without measured throughput
+        run: |
+          set +e
+          python -m benchmarks.cloud.orchestrate plan --campaign pilot --stage placement --budget-usd 2 --out "$RUNNER_TEMP/plan2"
+          test $? -eq 2
       - name: Core import works without OPENAI_API_KEY
         run: python -c "import gg, gg.gcbh, gg.phase_diag, gg.ai_tools.agent_tools"
