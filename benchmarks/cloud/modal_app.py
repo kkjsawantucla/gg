@@ -47,8 +47,10 @@ if modal.is_local():
     image = image.add_local_dir(legacy_export(), "/root/gg-legacy")  # fails loudly without git history
 
 app = modal.App(APP_NAME, image=image)
-models = modal.Volume.from_name(VOL_MODELS, create_if_missing=True)
-results = modal.Volume.from_name(VOL_RESULTS, create_if_missing=True)
+# Never create_if_missing: resources are provisioned only by `orchestrate init` (benchmarks/cloud/resources.py);
+# deploying against an uninitialized or damaged environment must fail instead of silently creating empty storage.
+models = modal.Volume.from_name(VOL_MODELS)
+results = modal.Volume.from_name(VOL_RESULTS)
 COMMON = dict(cpu=2.0, memory=8192, timeout=WORKER_TIMEOUT_S, min_containers=0, max_containers=MAX_CONTAINERS,
               retries=modal.Retries(max_retries=WORKER_RETRIES, initial_delay=10.0), scaledown_window=60,
               volumes={MODELS_DIR: models, RESULTS_DIR: results})

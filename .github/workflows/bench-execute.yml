@@ -73,7 +73,18 @@ jobs:
         run: >
           python -m benchmarks.cloud.orchestrate verify --manifest "$RUNNER_TEMP/plan/manifest.json"
           --plan-hash "$PLAN_HASH" --budget-usd "$BUDGET"
-      - name: Preflight (durable ledger reachable; no outstanding work from another commit)
+      - name: GitHub-side ledger evidence (trusted artifacts of earlier benchmark runs; survives Modal storage loss)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m benchmarks.cloud.gha ledger-evidence --campaign pilot --out "$RUNNER_TEMP/evidence"
+      - name: Initialize Modal resources (idempotent; creates only what is missing, refuses on storage loss)
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: >
+          python -m benchmarks.cloud.orchestrate init --manifest "$RUNNER_TEMP/plan/manifest.json"
+          --github-evidence "$RUNNER_TEMP/evidence/ledger_events.json" --out "$RUNNER_TEMP/out"
+      - name: Preflight (resources ready, durable ledger reachable, no outstanding work from another commit)
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}

@@ -29,9 +29,10 @@ commits or chat.
    plan offers service users and per-environment restriction; if it does not, the token has workspace-wide access and
    isolation relies on (a) this code using only `--env gg-research` and the `gg-mlip-bench*` names and (b) the GitHub
    environment's required reviewers. Prefer a separate Modal workspace for research in that case.
-4. Nothing else: the app (`gg-mlip-bench`), volumes (`gg-mlip-bench-models`, `gg-mlip-bench-results`) and the ledger
-   Dict (`gg-mlip-bench-ledger-pilot`) are created on first use inside `gg-research`. No Modal secret is created or
-   attached to any function.
+4. Nothing else by hand. The benchmark's storage is provisioned by the explicit initialization stage (section 1a);
+   no code path creates storage implicitly (`create_if_missing` is never used). The token must be allowed to list,
+   create and read/write Volumes and Dicts **in `gg-research`**; nothing in any other environment (e.g. `main`) is
+   listed, created or modified: the code refuses any environment other than `gg-research`.
 
 ### GitHub (repository settings)
 
@@ -54,6 +55,50 @@ commits or chat.
    (no credentials; every upload step runs `benchmarks.cloud.gha scan` first, which fails on credential values,
    token patterns or checkpoint files).
 
+## 1a. Modal resource initialization
+
+| resource (environment `gg-research`) | kind | role | if missing |
+|---|---|---|---|
+| `gg-mlip-bench-results` | Volume | **history**: results, invocation markers, ledger snapshots, `/init/<campaign>.json` | before the campaign began: created by init; afterwards: **refused** (`results_lost`) |
+| `gg-mlip-bench-models` | Volume | checkpoint cache | re-created by init at any time |
+| `gg-mlip-bench-ledger-<campaign>` | Dict | **expenditure ledger** (`ev:*` events, `meta:init`) | before the campaign began: created by init; afterwards: **refused** (`ledger_lost`) |
+| app `gg-mlip-bench` | deployment | workers | deployed by Bench 2 after init and preflight; the app only *attaches* to the Volumes |
+
+*Initialization* (`python -m benchmarks.cloud.orchestrate init`) is idempotent. It runs automatically as the step
+**"Initialize Modal resources"** of *Bench 2: execute*, i.e. only inside the reviewer-gated `modal-research`
+environment, after the plan was verified and before preflight and deployment. It can also be run on its own with
+*Bench 4* action `initialize`. It creates only missing resources (`objects.create(..., allow_existing=True)`, safe
+when two runs race), writes one random `init_id` into the ledger (atomic insert-if-absent, so concurrent runs
+converge on one id) and into the init marker on the results Volume, and then re-checks that everything is consistent.
+
+States reported by *Bench 4* action `resources` (read-only):
+
+| state | meaning | what happens / what to do |
+|---|---|---|
+| `fresh` | nothing exists, no evidence of a campaign anywhere | init creates everything |
+| `partial` | an earlier init stopped half-way; no expenditure event or snapshot exists | init completes it (adopting an existing `init_id`) |
+| `cache_missing` | only the checkpoint cache is gone | init re-creates it (checkpoints are downloaded again, SHA-256 verified) |
+| `ready` | present and consistent | preflight passes |
+| `ledger_lost` | the campaign began (init marker, snapshot, or ledger events in trusted GitHub artifacts) but the ledger Dict is missing, empty, shorter than its snapshot or carries another `init_id` | init and every paid step **refuse**. Run *Bench 4* `restore-ledger` (confirm `RESTORE`): events are re-inserted from the Volume snapshot or, if the Volume is gone too, from the largest ledger in trusted artifacts |
+| `results_lost` | the ledger has history but the results Volume or its init marker is gone | **refused**. Results and snapshots cannot be re-created. *Bench 4* `acknowledge-results-loss` (confirm `ACKNOWLEDGE`) creates a new empty results Volume marked `results_recreated`; the ledger is kept |
+
+**Evidence outside Modal.** Every Modal-touching workflow uploads `ledger_events.json` as an artifact. Bench 2 and
+Bench 4 read the newest benchmark artifacts (only those of `workflow_dispatch` runs of the benchmark workflows on
+`main` in this repository; fork pull-request artifacts are ignored) before initializing. If those show expenditure
+history while Modal holds nothing, the state is `ledger_lost`, not `fresh`. Limitation: artifacts expire after 90
+days; after that, loss of *all* Modal storage is indistinguishable from a fresh environment.
+
+**Errors.** A missing environment, missing resources and missing permissions produce messages naming the
+environment, the resource and the fix (create `gg-research`, run initialization, check the service-user token).
+Preflight (`orchestrate preflight`) and retrieval never create anything: they stop with
+`Modal resources not ready: <state> (<reason>); <what to do>` (exit code 5).
+
+**First execution failure, Dec 2026.** Preflight read the results Volume before anything had created it. Only
+`modal deploy` created Volumes then, and deployment ran after preflight. It failed with `NotFoundError: Volume
+'gg-mlip-bench-results' not found in environment 'gg-research'`. Fixed by the explicit initialization stage above.
+Nothing had been admitted or submitted, so no expenditure occurred and no ledger existed. The next Bench 2 run
+initializes the environment as `fresh`.
+
 ## 2. Launching the first experiment (all in the GitHub web UI)
 
 0. **Stage 0 (free).** *Actions → "Bench 0: MACE CPU compatibility" → Run workflow* (`main`, model
@@ -64,8 +109,10 @@ commits or chat.
    The job summary shows the batches, estimated and reserved cost and the **plan hash**. Nothing was contacted.
 2. **Execute calibration.** *Actions → "Bench 2: execute (paid)" → Run workflow* on `main`: plan run id (the number
    in the plan run's URL), the plan hash, budget `0.50`, confirm `EXECUTE`. Approve the `modal-research` deployment
-   when prompted. The job verifies and re-generates the plan, checks the ledger, deploys the scale-to-zero app,
-   admits each batch in the durable ledger and spawns it, then exits (work continues on Modal).
+   when prompted. The job verifies and re-generates the plan, **initializes the Modal resources** (first run:
+   creates the two Volumes and the ledger Dict; later runs: no-op, or refusal on storage loss), runs preflight,
+   deploys the scale-to-zero app, admits each batch in the durable ledger and spawns it, then exits (work continues
+   on Modal). Optional: run *Bench 4* action `resources` first to see the state without changing anything.
 3. **Retrieve.** After ~15–30 min: *"Bench 3: retrieve results"* with the same plan run id. Re-run until the
    summary shows all batches completed. The artifact `bench-results-<run>` holds the report and `throughput.json`.
 4. **Plan stage 2 (placement)** with budget ≤ `2.00` and `calibration_run_id` = the retrieve run's id. Sizing now
@@ -121,7 +168,7 @@ execute/retrieve/cancel runs; the ledger does not rely on it.
 | `bench-plan.yml` | workflow_dispatch, main only | none | contents, actions: read | calibration artifact accepted only from a successful dispatch of bench-retrieve.yml on main in this repo; parsed as JSON |
 | `bench-execute.yml` | workflow_dispatch, main only | env `modal-research` | contents, actions: read | plan artifact accepted only from bench-plan.yml dispatch on main **at the same commit**; plan re-generated from the checkout and hash-compared; budget, `EXECUTE` confirmation, reviewers |
 | `bench-retrieve.yml` | workflow_dispatch, main only | env `modal-research` | contents, actions: read | checks out the manifest's commit only if it is an ancestor of main |
-| `bench-cancel.yml` | workflow_dispatch, main only | env `modal-research` | contents: read | never starts compute |
+| `bench-cancel.yml` | workflow_dispatch, main only | env `modal-research` | contents, actions: read | never starts compute; `initialize` / `restore-ledger` / `acknowledge-results-loss` touch only `gg-research` benchmark storage; the latter two need typed confirmations |
 
 * No `pull_request_target`, no `workflow_run`, no `issue_comment`/label/issue triggers: contributor-controlled
   events cannot start privileged jobs.
