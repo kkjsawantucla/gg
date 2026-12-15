@@ -66,6 +66,8 @@ class _State:
         self.protected = protected  # persistent ids that actions may not change
         self.labels = {lab: int(ids[i]) for lab, i in match.items()}
         self.changed, self.removed, self.added = set(), set(), set()
+        self.records = []  # molecular provenance of fragment actions (see gg.transform.molecular)
+        self.skipped_overlaps = 0
         self._ctx = None
 
     def invalidate(self):
@@ -550,8 +552,9 @@ class Rule:
         return self.apply_traced(atoms, match, rng)[0]
 
     def apply_traced(self, atoms: Atoms, match: dict, rng: np.random.Generator):
-        """:meth:`apply` plus the change record ``{changed, removed, added, labels}`` (persistent
-        ids; ``labels`` maps pattern / added labels to ids)."""
+        """:meth:`apply` plus the change record ``{changed, removed, added, labels, molecular}``
+        (persistent ids; ``labels`` maps pattern / added labels to ids; ``molecular`` lists the
+        fragment-action records: fragment, anchors, sites, images, residuals)."""
         work = custom_copy(atoms)
         ensure_ids(work)
         before = {int(i): (n, p) for i, n, p in zip(work.arrays["gg_id"], work.numbers, work.positions)}
@@ -561,6 +564,7 @@ class Rule:
         for name, arg in self.actions:
             ACTIONS[name](state, arg, rng)
         self._validate(state, before, protected, atoms)
+        self.last_molecular = list(state.records)
         moved = [i for i, aid in enumerate(work.arrays["gg_id"]) if int(aid) in state.changed]
         if moved and np.any(work.pbc):  # wrap only atoms that moved; the rest stays bit-identical
             pos = work.positions
@@ -570,7 +574,7 @@ class Rule:
             work.positions = pos
         changes = {"changed": sorted(state.changed - state.added - state.removed),
                    "removed": sorted(state.removed), "added": sorted(state.added - state.removed),
-                   "labels": dict(state.labels)}
+                   "labels": dict(state.labels), "molecular": list(state.records)}
         return work, changes
 
     def _validate(self, state: _State, before: dict, protected: set, original: Atoms):
@@ -683,7 +687,9 @@ class TransformModifier(ParentModifier):
                 reasons.append(f"{rule.name}: {exc}")
                 continue
             ids = ensure_ids(atoms)
-            self.last_proposal = {"rule": rule.name, "match": {k: int(ids[v]) for k, v in match.items()},
+            self.last_proposal = {"rule": rule.name, "rule_hash": rule.hash,
+                                  "match": {k: int(ids[v]) for k, v in match.items()},
+                                  "molecular": getattr(rule, "last_molecular", []),
                                   "match_index": {k: int(v) for k, v in match.items()},
                                   "lazy": bool(lazy), "rejected": list(reasons)}
             return out

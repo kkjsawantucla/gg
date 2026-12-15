@@ -298,6 +298,7 @@ class RuleStep(Step):
                          "rule_hash": rule.hash, "params": self.params,
                          "match": {lab: int(ids[i]) for lab, i in match.items()},
                          "changed": ch["changed"], "removed": ch["removed"], "added": ch["added"],
+                         "molecular": ch.get("molecular", []),
                          "composition_change": _delta(_counts(atoms), _counts(new))}
                 touched = set(ch["changed"]) | set(ch["removed"]) | set(ch["added"])
                 new_labels = dict(labels)
