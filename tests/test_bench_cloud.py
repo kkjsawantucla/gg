@@ -626,3 +626,49 @@ def test_artifact_secret_scan(tmp_path, monkeypatch):
     (tmp_path / "m.model").write_bytes(b"weights")
     hits = dict(gha.scan([str(tmp_path)]))
     assert set(os.path.basename(p) for p in hits) == {"leak.txt", "m.model"}
+
+
+# ------------------------------------------------------------------ image smoke check (start-up loop guard)
+class CheckBackend:
+    def __init__(self, outcome):
+        self.outcome, self.cancelled, self.spawned = outcome, [], 0
+
+    def spawn_check(self, gpu, spec):
+        self.spawned += 1
+        return f"check-{self.spawned}"
+
+    def poll(self, cid):
+        return self.outcome
+
+    def cancel(self, cid):
+        self.cancelled.append(cid)
+
+
+def test_smoke_check_pass_skip_and_accounting(monkeypatch):
+    c, m = _smoke_manifest(monkeypatch)
+    led = Ledger(MemoryStore())
+    be = CheckBackend(("done", {"ok": True, "total_s": 42.0}))
+    assert O.smoke(m, c, led, be, "run1", sleep=lambda s: None)["status"] == "passed"
+    assert O.smoke(m, c, led, be, "run2", sleep=lambda s: None)["status"] == "skipped" and be.spawned == 1
+    s = led.summary()
+    assert s["attempts"] == {"completed": 1} and 0 < s["committed_usd"] < 0.1
+
+
+def test_smoke_check_cancels_a_startup_loop(monkeypatch):
+    c, m = _smoke_manifest(monkeypatch)
+    led = Ledger(MemoryStore())
+    be = CheckBackend(("running", None))       # containers keep failing in runtime initialization
+    t = iter(range(0, 10000, 60))
+    with pytest.raises(M.PlanError, match="cancelled"):
+        O.smoke(m, c, led, be, "run1", wait_s=300, clock=lambda: next(t), sleep=lambda s: None)
+    assert be.cancelled == ["check-1"] and led.summary()["attempts"] == {"cancelled": 1}
+    # a failed check is retried on the next run (explicitly), never a batch
+    be2 = CheckBackend(("failed", "ImportError: mace"))
+    with pytest.raises(M.PlanError, match="No batch"):
+        O.smoke(m, c, led, be2, "run2", sleep=lambda s: None)
+
+
+def test_image_does_not_override_pythonpath():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "benchmarks", "cloud", "modal_app.py")).read()
+    code = "\n".join(ln.split("#")[0] for ln in src.splitlines())
+    assert "PYTHONPATH" not in code and "add_local_python_source" in code
