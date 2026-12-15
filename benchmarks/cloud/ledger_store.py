@@ -71,22 +71,32 @@ class FileStore:
 
 
 class ModalDictStore:
-    """Ledger events in a named Modal Dict (keys ``ev:000000042``). ``snapshot_count`` is the number of events in
-    the newest known snapshot; a Dict holding fewer events than that is treated as lost (fail closed)."""
+    """Ledger events in a named Modal Dict (keys ``ev:000000042``).
 
-    def __init__(self, name: str, environment: str, snapshot_count: int = 0, dict_obj=None):
+    ``checkpoint`` (``{"n_events", "digest"}``, see :func:`benchmarks.cloud.budget.checkpoint`) summarises the newest
+    known snapshot. A Dict that does not contain that history as a prefix -- fewer events (entries lost or expired) or
+    a different chain digest (divergent history) -- is refused (fail closed). ``snapshot_count`` is accepted for
+    count-only checkpoints of snapshots written before digests existed."""
+
+    def __init__(self, name: str, environment: str, snapshot_count: int = 0, dict_obj=None, checkpoint=None):
         if dict_obj is None:
             import modal  # pylint: disable=import-outside-toplevel
             # never create_if_missing: a missing ledger is created only by resources.initialize()
             dict_obj = modal.Dict.from_name(name, environment_name=environment)
-        self.d, self.snapshot_count = dict_obj, snapshot_count
+        self.d = dict_obj
+        self.checkpoint = checkpoint or {"n_events": int(snapshot_count), "digest": None}
 
     def read(self):
+        from benchmarks.cloud.budget import extends  # pylint: disable=import-outside-toplevel
         items = {k: v for k, v in self.d.items() if isinstance(k, str) and k.startswith("ev:")}
         ev = [items[k] for k in sorted(items)]
-        if len(ev) < self.snapshot_count:
-            raise RuntimeError(f"ledger has {len(ev)} events but a snapshot has {self.snapshot_count}: "
-                               "entries lost or expired; restore from the snapshot before admitting work")
+        n = int(self.checkpoint.get("n_events") or 0)
+        if len(ev) < n:
+            raise RuntimeError(f"ledger has {len(ev)} events but a snapshot has {n}: entries lost or expired; "
+                               "restore from the snapshot before admitting work")
+        if not extends(ev, self.checkpoint):
+            raise RuntimeError(f"ledger history diverges from its snapshot within the first {n} events; "
+                               "investigate before admitting work")
         return ev
 
     def try_append(self, seq, event):

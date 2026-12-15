@@ -1,8 +1,8 @@
-# B. Stage 0: pretrained MACE compatibility test on a standard GitHub-hosted CPU runner. Manual only.
+# Stage 0 (free): pretrained MACE compatibility test on a standard GitHub-hosted CPU runner. Manual only.
 # No Modal credentials, no environment secrets. The checkpoint is downloaded from its upstream release URL, verified
 # against the SHA-256 pinned in benchmarks/mlip/calculators.py, and never uploaded or cached in GitHub (several
 # MACE checkpoints are under the Academic Software License, which does not permit redistribution).
-name: "Bench 0: MACE CPU compatibility"
+name: "gg — MACE CPU compatibility (free)"
 on:
   workflow_dispatch:
     inputs:
@@ -70,10 +70,11 @@ jobs:
           lscpu | grep -E "Model name|^CPU\(s\)" >> "$RUNNER_TEMP/compat/hardware.txt" || true
           exit $code
       - name: Check artifacts for credentials and checkpoints
+        id: scan
         if: always()
-        run: python -m benchmarks.cloud.gha scan "$RUNNER_TEMP/compat"
+        run: mkdir -p "$RUNNER_TEMP/compat" && python -m benchmarks.cloud.gha scan "$RUNNER_TEMP/compat"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: always()
+        if: always() && steps.scan.outcome == 'success'
         with:
           name: mace-cpu-compat-${{ github.run_id }}
           path: ${{ runner.temp }}/compat/
