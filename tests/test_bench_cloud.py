@@ -680,3 +680,15 @@ def test_image_does_not_override_pythonpath():
     src = open(os.path.join(os.path.dirname(__file__), "..", "benchmarks", "cloud", "modal_app.py")).read()
     code = "\n".join(ln.split("#")[0] for ln in src.splitlines())
     assert "PYTHONPATH" not in code and "add_local_python_source" in code
+
+
+def test_image_never_points_into_a_volume_mount():
+    """Dec 2026: XDG_CACHE_HOME=/models in the image left content at the mount point and every container failed with
+    'cannot mount volume on non-empty path'."""
+    from benchmarks.cloud.worker import MODELS_DIR, RESULTS_DIR
+    src = open(os.path.join(os.path.dirname(__file__), "..", "benchmarks", "cloud", "modal_app.py")).read()
+    code = "\n".join(ln.split("#")[0] for ln in src.splitlines())
+    env_block = code[code.index(".env("):code.index(")", code.index(".env("))]
+    assert "XDG_CACHE_HOME" not in env_block and "MODELS_DIR" not in env_block and "RESULTS_DIR" not in env_block
+    for d in (MODELS_DIR, RESULTS_DIR):
+        assert d.startswith("/vol/") and d not in env_block
