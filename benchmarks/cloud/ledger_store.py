@@ -77,7 +77,8 @@ class ModalDictStore:
     def __init__(self, name: str, environment: str, snapshot_count: int = 0, dict_obj=None):
         if dict_obj is None:
             import modal  # pylint: disable=import-outside-toplevel
-            dict_obj = modal.Dict.from_name(name, environment_name=environment, create_if_missing=True)
+            # never create_if_missing: a missing ledger is created only by resources.initialize()
+            dict_obj = modal.Dict.from_name(name, environment_name=environment)
         self.d, self.snapshot_count = dict_obj, snapshot_count
 
     def read(self):
