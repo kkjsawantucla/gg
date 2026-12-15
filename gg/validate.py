@@ -504,6 +504,20 @@ def validate_run_config(config: Union[str, dict], base_dir: Optional[str] = None
                 report.warn("substrate_elements", f"{sorted(both)} also occur in reservoir species")
         except Exception:  # pylint: disable=broad-except
             pass
+    if config.get("calculator") is not None:
+        from gg.calculators import check as check_calc  # pylint: disable=import-outside-toplevel
+        for msg in check_calc(config["calculator"]):
+            report.error("calculator", msg)
+        calc = config["calculator"]
+        if isinstance(calc, dict) and calc.get("script"):
+            for k, f in enumerate([calc["script"]] + list(calc.get("files") or [])):
+                if not os.path.isfile(os.path.join(base_dir, f)):
+                    report.error("calculator.script" if k == 0 else f"calculator.files[{k - 1}]",
+                                 f"referenced file not found: {f}")
+    if config.get("structure") is not None:
+        st = config["structure"]
+        if not isinstance(st, str) or not os.path.isfile(os.path.join(base_dir, st)):
+            report.error("structure", f"referenced structure file not found: {st}")
     sels = config.get("selections")
     if sels is not None and not isinstance(sels, dict):
         report.error("selections", "must map names to selections")
