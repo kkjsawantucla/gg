@@ -204,6 +204,8 @@ preceded by `gha.scan`, and upload steps run only if the scan **succeeded**.
 | 49582894420 | retrieval 2 min later: still `submitted`, no worker marker | the call can never finish; it now blocks redeployment (outstanding work from another commit). The next `run`, `resume` or control `reconcile` cancels it as **overdue** (no compute), settles it as cancelled and keeps its reservation until verified billing is entered |
 | 49630728868 | ledger-evidence step: HTTP 401 | `urllib` re-sent `Authorization: Bearer` to the signed Azure URL after GitHub's 302; fixed by the credential-scoped client (section 4) |
 
+| 49639670588 (first unified run) | smoke check crash-looped: `cannot mount volume on non-empty path: "/models"` — also visible for the old `45fa859` worker | the image set `XDG_CACHE_HOME=/models`, so content landed at the Volume mount point; this, not `PYTHONPATH`, was the start-up loop. Mounts moved to `/vol/models` and `/vol/results`, the cache variable is set only at run time, and a test forbids image variables pointing into a mount. The run was cancelled during the smoke wait; its smoke attempt was cancelled and nothing was submitted |
+
 After the fix, check the outcome with control action `status`, then enter the month's verified billing with
 `record-billing`.
 
