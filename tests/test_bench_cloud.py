@@ -692,3 +692,15 @@ def test_image_never_points_into_a_volume_mount():
     assert "XDG_CACHE_HOME" not in env_block and "MODELS_DIR" not in env_block and "RESULTS_DIR" not in env_block
     for d in (MODELS_DIR, RESULTS_DIR):
         assert d.startswith("/vol/") and d not in env_block
+
+
+def test_worker_results_are_plain_json_types():
+    """A str subclass from torch (TorchVersion) made the smoke result undecodable without torch (run 49641572809)."""
+    import pickle
+    from benchmarks.cloud.worker import plain
+
+    class TorchVersion(str):
+        pass
+    out = plain({"torch": TorchVersion("2.9.1"), "e": np.float64(-1.5), "n": np.int64(3), "x": [np.float32(2.0)]})
+    assert type(out["torch"]) is str and type(out["e"]) is float and type(out["n"]) is int
+    assert b"TorchVersion" not in pickle.dumps(out) and b"numpy" not in pickle.dumps(out)
