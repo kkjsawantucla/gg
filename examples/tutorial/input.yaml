@@ -1,0 +1,12 @@
+structure: slab.extxyz
+calculator: emt
+temp: 1000
+seed: 7
+stop_steps: 50
+stop_opt: 100
+fmax: 0.1
+max_bond_ratio: 1.2
+max_bond: 0
+substrate_elements: [Cu]
+chemical_potential: {O: 0.5}    # chosen so that O adsorbs with EMT (EMT is not a realistic model for O)
+modifiers: transformations.yaml

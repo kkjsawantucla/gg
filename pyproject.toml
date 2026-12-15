@@ -42,6 +42,9 @@ docs = ["sphinx", "sphinx-rtd-theme", "sphinxext-opengraph"]
 Homepage = "https://github.com/kkjsawantucla/gg"
 Documentation = "https://graph-gcbh.readthedocs.io"
 
+[project.scripts]
+gg = "gg.cli:main"
+
 [tool.setuptools]
 script-files = ["bin/add_mono", "bin/add_bi"]
 

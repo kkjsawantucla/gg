@@ -40,6 +40,21 @@ neighbour shell (per element: count within 1.25 x the nearest distance and the n
 matches that of an existing atom of ``like`` (default: the inserted element) within ``like_tol``
 atoms and ``like_dist_tol`` Angstrom. This separates vacancies from intrinsic interstitial holes of
 the same size (e.g. the empty cubes of fluorite) and works on surfaces and distorted lattices.
+
+Not every geometric void is a physical vacancy. Where the geometry-based detection is unreliable
+(reconstructed, strongly distorted or amorphous structures), choose the vacancy method explicitly::
+
+    to: {type: vacancy, method: geometry}            # default: Delaunay voids + shell matching
+    to: {type: vacancy, method: reference,           # empty sites of a reference structure
+         reference: pristine.vasp, tol: 0.8, element: O}
+    to: {type: vacancy, method: lattice,             # user-supplied lattice sites
+         positions: [[0.25, 0.25, 0.1], ...], fractional: true, tol: 0.8}
+
+``reference``/``lattice``: a site is vacant when no atom of the current structure is within ``tol``
+Angstrom (minimum image). ``element`` (or ``like``) restricts reference sites to one element. With
+``match_environment: true`` the empty site must additionally pass the element-resolved
+neighbour-shell comparison above (``like_scale``, ``like_tol``, ``like_dist_tol``). Explicit
+coordinates without any vacancy test are ``type: custom``.
 """
 
 import numpy as np
@@ -305,6 +320,11 @@ def vacancy_sites(ctx: Context, spec: dict, element=None, ignore=(), labels=None
     """Empty lattice sites: voids (and sublattice-completion positions) in which ``element`` fits
     with bulk-like distances and whose neighbour shell looks like that of an existing ``like`` atom
     (default: the same element)."""
+    method = spec.get("method", "geometry")
+    if method in ("reference", "lattice"):
+        return reference_vacancy_sites(ctx, spec, element, ignore)
+    if method != "geometry":
+        raise ValueError(f"Unknown vacancy method '{method}'; use geometry, reference or lattice")
     spec = {"fit": 0.85, "min_coordination": 3, "max_enclosure": 0.8, "merge_tol": 1.0,
             "like": element, **spec}
     voids = _filter(ctx, spec, find_voids(ctx, {**spec, "_ignore": ignore}), element)
@@ -323,3 +343,46 @@ def vacancy_sites(ctx: Context, spec: dict, element=None, ignore=(), labels=None
 
 
 
+
+
+_REFERENCE_CACHE = {}
+
+
+def _reference_sites(ctx: Context, spec: dict, element):
+    """(positions, symbols) of the reference lattice sites described by ``spec``."""
+    if spec.get("method") == "lattice" or "positions" in spec:
+        pos = np.atleast_2d(np.asarray(spec["positions"], float))
+        if spec.get("fractional", False):
+            pos = pos @ ctx.atoms.cell.array
+        syms = spec.get("elements") or [spec.get("element", element)] * len(pos)
+        return pos, list(syms)
+    ref = spec["reference"]
+    if isinstance(ref, str):
+        if ref not in _REFERENCE_CACHE:
+            from ase.io import read  # pylint: disable=import-outside-toplevel
+            _REFERENCE_CACHE[ref] = read(ref)
+        ref = _REFERENCE_CACHE[ref]
+    if not np.allclose(ref.cell.array, ctx.atoms.cell.array, atol=1e-3):
+        raise ValueError("reference structure must have the same cell as the structure")
+    return ref.positions, ref.get_chemical_symbols()
+
+
+def reference_vacancy_sites(ctx: Context, spec: dict, element=None, ignore=()) -> list:
+    """Empty sites of a reference structure or of user-supplied lattice sites (module docstring)."""
+    pos, syms = _reference_sites(ctx, spec, element)
+    want = spec.get("element", spec.get("like", element))
+    tol = float(spec.get("tol", 0.8))
+    keep = np.ones(ctx.n, bool)
+    keep[list(ignore)] = False
+    present = ctx.atoms.positions[keep]
+    out = []
+    for p, sym in zip(pos, syms):
+        if want is not None and isinstance(want, str) and sym is not None and sym != want:
+            continue
+        if len(present) and np.linalg.norm(mic_vectors(ctx.atoms, p, present), axis=1).min() < tol:
+            continue
+        out.append(np.asarray(p, float))
+    if spec.get("match_environment", False) and want is not None:
+        out = like_filter(ctx, out, want, ignore, spec.get("like_scale", 1.25), spec.get("like_tol", 1),
+                          spec.get("like_dist_tol", 0.2))
+    return out

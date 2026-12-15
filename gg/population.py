@@ -44,7 +44,6 @@ import numpy as np
 from ase import Atoms
 from ase.io import read
 from ase.io.trajectory import Trajectory
-from ase.neighborlist import NeighborList, natural_cutoffs
 
 from gg.archive import MinimaArchive
 from gg.descriptors import sorted_distance_descriptor, sorted_distance_metric
@@ -71,9 +70,7 @@ def make_graph_fn(params: dict) -> Callable[[Atoms], object]:
     """``atoms -> bond graph`` with the bond definition stored in an archive header (same as
     ``Gcbh._make_graph``)."""
     def make_graph(atoms: Atoms):
-        nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
-        nl.update(atoms)
-        return atoms_to_graph(atoms, nl, max_bond=params["max_bond"], max_bond_ratio=params["max_bond_ratio"])
+        return atoms_to_graph(atoms, max_bond=params["max_bond"], max_bond_ratio=params["max_bond_ratio"])
     return make_graph
 
 

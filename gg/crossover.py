@@ -29,6 +29,7 @@ from ase import Atoms
 from ase.data import covalent_radii
 from ase.geometry import get_distances
 from ase.neighborlist import neighbor_list
+from gg.selection import ensure_ids
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from gg.modifiers.modifiers import ParentModifier
@@ -145,8 +146,12 @@ def cut_splice(a: Atoms, b: Atoms, substrate_elements, rng: np.random.Generator,
         if _conflict(pos, nums, child, contact_error):
             rejected += 1
             continue
-        child += Atoms(numbers=nums, positions=pos, cell=child.cell, pbc=child.pbc)
+        piece = b[list(idx)]  # slice of B: tags, magmoms, charges and custom arrays travel along
+        piece.positions = pos
+        piece.set_constraint()
+        child += piece
         added.append(idx)
+    ensure_ids(child)  # B's identifiers that collide with A's are replaced by fresh ones
     info = {"axis": axis, "window": (s0, w), "n_from_a": len(keep_a), "n_dropped_a": len(frag_a) - len(keep_a),
             "n_from_b": len(added), "n_rejected_b": rejected, "shift": t}
     return child, info

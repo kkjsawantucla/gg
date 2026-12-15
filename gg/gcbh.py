@@ -14,6 +14,7 @@ Scientific conventions (see docs "Scientific notes"):
 
 import os
 import json
+import copy
 import hashlib
 import pickle
 import shutil
@@ -31,7 +32,6 @@ from ase.io.trajectory import Trajectory
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.optimize.optimize import Dynamics
 from ase.optimize import BFGS
-from ase.neighborlist import NeighborList, natural_cutoffs
 from gg.reference import ReferenceError, get_ref_coeff  # pylint: disable=redefined-builtin
 from gg.utils import (
     NoReasonableStructureFound,
@@ -41,6 +41,8 @@ from gg.utils import (
     extract_final_energy_from_oszicar,
     extract_final_energy_from_outlog,
 )
+from gg.validate import validate_run_config
+from gg.identity import IdentityError, pack, restore_from_sidecar, transfer, write_sidecar
 from gg.utils_graph import atoms_to_graph
 from gg.archive import MinimaArchive
 from gg.policies import Outcome, make_policy, EXPERIMENTAL
@@ -106,6 +108,61 @@ class OptResult:
     def __iter__(self):
         yield self.atoms
         yield self.energy
+
+
+#: Default run configuration (keys accepted in the GCBH input YAML; see gg.validate).
+DEFAULT_CONFIG = {
+    "temp": 1500,  # optimization (Metropolis) temperature in K, adapted unless adapt_temp is false
+    "adapt_temp": True,
+    "physical_temperature": None,  # metadata only, never enters the acceptance rule
+    "max_temp": None,
+    "min_temp": None,
+    "seed": None,  # integer seed of the single random stream (None: drawn and logged)
+    "stop_steps": 40,
+    "stop_opt": 500,
+    "vasp_opt": False,
+    "opt_timeout": None,  # seconds, external optimizer (GcbhFlexOpt) only
+    "chemical_potential": None,
+    "substrate_elements": None,  # elements that are never exchanged (checked if given)
+    "max_history": 25,
+    "max_bond": 2,
+    "max_bond_ratio": 0,
+    "check_graphs": True,
+    "area": False,
+    "fmax": 0.05,
+    "opt_traj": False,
+    "vib_correction": False,
+    "initialize": True,
+    "detect_gas": None,
+    "delete_gas": None,
+    "graph_method": "fullgraph",
+    "graph_depth": 3,
+    "check_contact_error": 0.5,
+    # modifier selection (see gg.policies): "heuristic" (default, historical), "static",
+    # "uniform", or the experimental "ucb" / "thompson"
+    "modifier_policy": "heuristic",
+    "modifier_policy_params": {},
+    # geometry-aware uniqueness (see gg.archive / gg.descriptors); None: graph only (historical)
+    "geometry": None,
+    # stagnation handling (heuristic, opt-in): after ``steps`` steps without a new best,
+    # restart the walker from a low-Omega archived minimum that differs from the current
+    # structure (``pool`` lowest minima, descriptor distance > ``min_distance`` A);
+    # ``temp_boost`` multiplies the optimization temperature at each restart (capped by
+    # ``max_temp``; it is NOT reset by an improvement, only by the adaptive temperature).
+    # ``restart: false`` disables the restart itself (to test the two options below alone).
+    # ``rattle_scale`` multiplies ``stdev`` of every modifier that has one (Rattle) while
+    # ``no_impr_step >= steps`` (opt-in, Phase B; the factor is a pure function of the
+    # checkpointed ``no_impr_step``, so no extra state is needed to restart).
+    "stagnation": None,  # e.g. {steps: 15, pool: 8, min_distance: 0.3, temp_boost: 1.0, rattle_scale: 1.0}
+    # declarative modifiers (see gg.config): a YAML file name or a mapping name -> spec;
+    # ``selections`` are named atom selections usable by them (gg.selection)
+    "modifiers": None,
+    "selections": None,
+    # used by the ``gg`` command line only (Gcbh itself is given atoms with a calculator):
+    # the initial structure file and the calculator specification (see gg.calculators)
+    "structure": None,
+    "calculator": None,
+}
 
 
 def _input_hash(atoms: Atoms) -> str:
@@ -184,54 +241,7 @@ class Gcbh(Dynamics):
         self.atoms.center()
 
         # Read Config File if it exists
-        self.c = {
-            "temp": 1500,  # optimization (Metropolis) temperature in K, adapted unless adapt_temp is false
-            "adapt_temp": True,
-            "physical_temperature": None,  # metadata only, never enters the acceptance rule
-            "max_temp": None,
-            "min_temp": None,
-            "seed": None,  # integer seed of the single random stream (None: drawn and logged)
-            "stop_steps": 40,
-            "stop_opt": 500,
-            "vasp_opt": False,
-            "opt_timeout": None,  # seconds, external optimizer (GcbhFlexOpt) only
-            "chemical_potential": None,
-            "substrate_elements": None,  # elements that are never exchanged (checked if given)
-            "max_history": 25,
-            "max_bond": 2,
-            "max_bond_ratio": 0,
-            "check_graphs": True,
-            "area": False,
-            "fmax": 0.05,
-            "opt_traj": False,
-            "vib_correction": False,
-            "initialize": True,
-            "detect_gas": None,
-            "delete_gas": None,
-            "graph_method": "fullgraph",
-            "graph_depth": 3,
-            "check_contact_error": 0.5,
-            # modifier selection (see gg.policies): "heuristic" (default, historical), "static",
-            # "uniform", or the experimental "ucb" / "thompson"
-            "modifier_policy": "heuristic",
-            "modifier_policy_params": {},
-            # geometry-aware uniqueness (see gg.archive / gg.descriptors); None: graph only (historical)
-            "geometry": None,
-            # stagnation handling (heuristic, opt-in): after ``steps`` steps without a new best,
-            # restart the walker from a low-Omega archived minimum that differs from the current
-            # structure (``pool`` lowest minima, descriptor distance > ``min_distance`` A);
-            # ``temp_boost`` multiplies the optimization temperature at each restart (capped by
-            # ``max_temp``; it is NOT reset by an improvement, only by the adaptive temperature).
-            # ``restart: false`` disables the restart itself (to test the two options below alone).
-            # ``rattle_scale`` multiplies ``stdev`` of every modifier that has one (Rattle) while
-            # ``no_impr_step >= steps`` (opt-in, Phase B; the factor is a pure function of the
-            # checkpointed ``no_impr_step``, so no extra state is needed to restart).
-            "stagnation": None,  # e.g. {steps: 15, pool: 8, min_distance: 0.3, temp_boost: 1.0, rattle_scale: 1.0}
-            # declarative modifiers (see gg.config): a YAML file name or a mapping name -> spec;
-            # ``selections`` are named atom selections usable by them (gg.selection)
-            "modifiers": None,
-            "selections": None,
-        }
+        self.c = copy.deepcopy(DEFAULT_CONFIG)
         self.optimizer = optimizer
         if config_file:
             self.set_config(config_file)
@@ -394,11 +404,13 @@ class Gcbh(Dynamics):
         self._config_dir = os.path.dirname(os.path.abspath(config_file))
         with open(config_file, "r", encoding="utf-8") as f:
             input_config = yaml.safe_load(f) or {}
-        unknown = sorted(set(input_config) - set(self.c))
-        if unknown:
-            self.logtxt(f"Warning: unknown keys in {config_file} are ignored: {unknown}")
         for key in set(input_config) & set(STATE_KEYS) - {"temp", "seed"}:
             raise RuntimeError(f"'{key}' is run state, not a configuration option")
+        # whole-configuration check before anything is generated or relaxed (gg.validate)
+        report = validate_run_config(input_config, base_dir=self._config_dir)
+        for issue in report.warnings:
+            self.logtxt(f"Warning: {config_file}: {issue.path}: {issue.message}")
+        report.raise_for_errors(config_file)
         self.c.update(input_config)
 
     def todict(self) -> dict:
@@ -1079,7 +1091,7 @@ class Gcbh(Dynamics):
         }
         if status == "converged":
             self._write_vasp(atoms, os.path.join(subdir, "CONTCAR"))
-            final = atoms.copy()
+            final = pack(atoms.copy())  # ids and custom arrays survive the .traj file
             final.calc = SinglePointCalculator(final, energy=result.energy)
             final.write(os.path.join(subdir, "final.traj"))
         else:  # diagnostics only, deliberately not named CONTCAR
@@ -1143,11 +1155,7 @@ class Gcbh(Dynamics):
 
     # ------------------------------------------------------------------ graph archive
     def _make_graph(self, atoms: Atoms):
-        nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
-        nl.update(atoms)
-        return atoms_to_graph(
-            atoms, nl, max_bond=self.c["max_bond"], max_bond_ratio=self.c["max_bond_ratio"]
-        )
+        return atoms_to_graph(atoms, max_bond=self.c["max_bond"], max_bond_ratio=self.c["max_bond_ratio"])
 
     def _is_new(self, graph, unique_method=None, atoms=None) -> bool:
         """True if no archived structure (relaxed minimum or proposal that was relaxed) has an
@@ -1279,7 +1287,7 @@ class GcbhFlexOpt(Gcbh):
             record = json.load(f)
         if record.get("status") != "converged" or record.get("input_hash") != _input_hash(atoms):
             return None
-        out = read(final_path)
+        out = transfer(read(final_path), atoms, strict=False)
         out.calc = SinglePointCalculator(out, energy=record["energy"])
         self.logtxt(f"Reusing completed calculation in {subdir}")
         return OptResult(out, float(record["energy"]), "converged", "reused", record.get("nsteps"), record.get("fmax"))
@@ -1304,7 +1312,8 @@ class GcbhFlexOpt(Gcbh):
             if not os.path.isfile(file):
                 raise FileNotFoundError(f"Required optimization file {file} is missing")
             shutil.copy(os.path.join(topdir, file), os.path.join(subdir, file))
-        atoms.write(os.path.join(subdir, "input.traj"))
+        pack(atoms.copy()).write(os.path.join(subdir, "input.traj"))
+        write_sidecar(atoms, subdir)
 
         try:
             proc = subprocess.run(
@@ -1322,6 +1331,10 @@ class GcbhFlexOpt(Gcbh):
             en = out.get_potential_energy()
         except Exception as exc:  # pylint: disable=broad-except
             return self._external_failure(subdir, atoms, f"cannot read result: {exc}", in_hash)
+        try:  # identities, tags, constraints, magmoms ... by explicit correspondence only
+            transfer(out, atoms, sort_file=os.path.join(subdir, "ase-sort.dat"))
+        except IdentityError as exc:
+            return self._external_failure(subdir, atoms, f"atom identities lost: {exc}", in_hash)
         fmax_final, converged, msg = None, True, ""
         try:
             fmax_final = float(np.sqrt((out.get_forces() ** 2).sum(axis=1)).max())
@@ -1404,6 +1417,7 @@ class GcbhFlexOpt(Gcbh):
                         # Write the POSCAR file in VASP format.
                         poscar_file = os.path.join(subfolder, "POSCAR")
                         struct.write(poscar_file, format="vasp")
+                        write_sidecar(struct, subfolder)  # restored by update_lowest_energy
 
                         # Copy any additional required files into the new subfolder.
                         for file in self.copied_files:
@@ -1458,7 +1472,7 @@ class GcbhFlexOpt(Gcbh):
                         "The energy should be output in out.log or OSZICAR"
                     )
                 if en is not None:
-                    atoms = read(contcar_path, format="vasp")
+                    atoms = restore_from_sidecar(read(contcar_path, format="vasp"), root)
                     fn = self.grand_potential(atoms, en)
 
                     if fn < best_fe:

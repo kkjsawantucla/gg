@@ -185,12 +185,7 @@ def formula_to_graph(formula, max_bond_ratio=1.2, max_bond=0) -> nx.Graph:
     else:
         raise RuntimeError("Issue in reading formula")
 
-    # Make the ase.NeighborList
-    nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
-    nl.update(atoms)
-
-    # Make graph from atoms
-    g = atoms_to_graph(atoms, nl, max_bond_ratio=max_bond_ratio, max_bond=max_bond)
+    g = atoms_to_graph(atoms, max_bond_ratio=max_bond_ratio, max_bond=max_bond)
 
     return g
 

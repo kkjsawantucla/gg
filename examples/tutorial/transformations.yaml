@@ -1,0 +1,17 @@
+# Cu(111) + O: adsorption, desorption, surface diffusion and subsurface oxygen.
+graph: {max_bond_ratio: 1.2}
+selections:
+  substrate: {tag: {min: 1}}          # slab layers (gg generate slab tags layer 1 = top)
+  adsorbate: {not: substrate}
+  top: {surface: substrate}
+modifiers:
+  add_O:                              # grand canonical insertion on hollow/bridge/top sites
+    rule:
+      actions: [{add: {element: O, to: {type: adsorption, surface: top}}}]
+  remove_O: {preset: vacancy, element: O, select: adsorbate}
+  O_hop: {preset: atom_hop, element: O, select: adsorbate}
+  O_down:                             # surface O -> subsurface void
+    preset: surface_to_subsurface
+    element: O
+    select: adsorbate
+    host: substrate

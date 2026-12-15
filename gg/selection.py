@@ -45,6 +45,7 @@ from ase.neighborlist import neighbor_list
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from gg.sites import Sites, get_com_sites
+from gg.graph import connectivity_graph, coordination  # noqa: F401  (re-exported)
 
 ID_ARRAY = "gg_id"
 _AXES = {"x": 0, "y": 1, "z": 2, "a": 0, "b": 1, "c": 2}
@@ -77,26 +78,6 @@ def index_of_ids(atoms: Atoms, ids: Iterable[int]) -> list:
 
 
 # ----------------------------------------------------------------------------- geometry helpers
-def connectivity_graph(atoms: Atoms, max_bond_ratio: float = 1.2, max_bond: float = 0.0) -> nx.Graph:
-    """Integer-node connectivity graph (node attribute ``symbol``; edge attribute ``length``).
-
-    Edge if ``d <= max(max_bond, max_bond_ratio * (r_i + r_j))``, periodic images included.
-    """
-    g = nx.Graph()
-    g.add_nodes_from((i, {"symbol": s}) for i, s in enumerate(atoms.get_chemical_symbols()))
-    if len(atoms) < 2 and not np.any(atoms.pbc):
-        return g
-    radii = covalent_radii[atoms.numbers]
-    cutoff = max(max_bond, max_bond_ratio * 2 * float(radii.max(initial=0.0)))
-    if cutoff <= 0:
-        return g
-    i, j, d, vec = neighbor_list("ijdD", atoms, cutoff)
-    keep = (i < j) & (d <= np.maximum(max_bond, max_bond_ratio * (radii[i] + radii[j])))
-    g.add_edges_from((int(a), int(b), {"length": float(c), "vector": v, "start": int(a)})
-                     for a, b, c, v in zip(i[keep], j[keep], d[keep], vec[keep]))
-    return g
-
-
 def edge_vector(g: nx.Graph, a: int, b: int) -> np.ndarray:
     """Minimum-image vector from atom ``a`` to its graph neighbour ``b``."""
     data = g.edges[a, b]
@@ -473,7 +454,7 @@ def _coordination(ctx, arg):
     if "select" in opts:
         counted &= ctx.mask(opts["select"])
     g = ctx.graph
-    cn = np.array([sum(1 for nb in g.neighbors(i) if counted[nb]) for i in range(ctx.n)])
+    cn = np.array([coordination(g, i, counted=lambda nb: counted[nb]) for i in range(ctx.n)])
     return _interval_mask(cn, [opts.get("min"), opts.get("max")])
 
 

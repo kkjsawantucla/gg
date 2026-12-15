@@ -26,11 +26,15 @@ moves), `gg.config` (YAML modifiers, `modifiers:` input key). Existing modifiers
 unchanged. Open items:
 
 * `lazy` enumeration for transformations with very many matches is a randomised depth-first search,
-  not exactly uniform over matches; measure the bias before relying on it in sampling-type studies.
-* Make `Gcbh`'s uniqueness graph (`atoms_to_graph`) use the vectorised connectivity graph of
-  `gg.selection` (also removes the small-cell restriction).
-* Site-type plugins for user-supplied site lists (e.g. from a symmetry analysis) and a CLI to preview
-  candidates of a YAML file.
+  not exactly uniform over matches (now documented and bounded by `max_search`); measure the bias
+  before relying on it in sampling-type studies.
+* Done in 0.7: one graph implementation (`gg.graph`, small cells supported), persistent identities
+  (`gg.identity`), configuration validation (`gg.validate`), the `gg` CLI, structure preparation
+  (`gg.prepare`), candidate preview (`gg.preview`), reference/lattice vacancy methods.
+* Open after 0.7: symmetry-based (space-group) site equivalence as an optional plugin (sites are grouped
+  by local environment today); slab terminations that differ only in registry are merged; enumeration
+  of fourfold-or-higher sites in cells with multi-image bonds; `gg run` for population walkers
+  (`gg.population` remains Python-only); fully uniform match sampling.
 * Policies that use rule-level context (which preset / which region) are not implemented; any claim
   that they help needs the evaluation protocol below.
 
