@@ -99,6 +99,20 @@ Preflight (`orchestrate preflight`) and retrieval never create anything: they st
 Nothing had been admitted or submitted, so no expenditure occurred and no ledger existed. The next Bench 2 run
 initializes the environment as `fresh`.
 
+**Worker start-up loop, Dec 2026.** After the first deployment every worker container failed in Modal's "runtime
+initialization" within about a second and printed no logs. Modal kept starting new containers for the queued
+calls. The image set `PYTHONPATH=/root/src`, replacing the import path the Modal runtime relies on. Fixes:
+* The image no longer sets `PYTHONPATH`. Code ships with `Image.add_local_python_source("gg", "benchmarks")`, and a
+  test forbids the override.
+* Bench 2 runs an **image smoke check** after deploying and before submitting any batch. The check is one GPU call
+  with no retries and a 600 s timeout. It imports gg/torch/MACE, loads the checkpoint (SHA-256 checked) and computes
+  one energy. If no result arrives within 8 minutes the call is **cancelled** and nothing is submitted. It runs once
+  per (commit, GPU, model) and is charged to the campaign cap (it uses its own run budget, so the stage budget is
+  untouched).
+* To stop a loop that is already running: Modal dashboard → `gg-research` → `gg-mlip-bench` → **Stop app**, then
+  *Bench 4* `cancel` so the ledger records the cancellation. Preflight refuses new work while attempts from an older
+  commit are outstanding.
+
 ## 2. Launching the first experiment (all in the GitHub web UI)
 
 0. **Stage 0 (free).** *Actions → "Bench 0: MACE CPU compatibility" → Run workflow* (`main`, model
