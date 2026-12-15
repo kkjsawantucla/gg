@@ -4,8 +4,8 @@ import pytest
 from ase import Atoms
 from ase.build import fcc111, add_adsorbate
 from ase.constraints import FixAtoms
-from gg.modifiers import (Add, AddBi, ClusterRotate, ClusterTranslate, ModifierAdder, Rattle,
-                          Remove, Replace, Swap, Translate)
+from gg.modifiers import ClusterRotate, ClusterTranslate, ModifierAdder, Rattle, Replace, Swap, Translate
+from gg.transform import adsorb, desorb
 from gg.predefined_sites import FlexibleSites
 from gg.utils import NoReasonableStructureFound
 
@@ -25,14 +25,14 @@ def slab():
 def _modifiers(sites, cluster_sites):
     kw = dict(print_movie=False)
     return {
-        "add": Add(sites, "H", surf_coord=[1], surf_sym=["Au"], ads_id=["H"], **kw),
-        "addbi": AddBi(sites, "CO", surf_coord=[2], surf_sym=["Au"], ads_id=["C", "O"], **kw),
-        "remove": Remove(sites, "CO", **kw),
+        "add": adsorb("H", 1, [1], {"element": "Au", "depth": 1}),
+        "addbi": adsorb("CO", 2, [2], {"element": "Au", "depth": 1}),
+        "remove": desorb("CO"),
         "replace": Replace(sites, "CO", "OH", **kw),
         "swap": Swap(sites, ["Au", "Cu"], **kw),
         "rattle": Rattle(sites, stdev=0.02),
         "translate": Translate(sites, max_translate=(0.1,) * 3, pick_random=True),
-        "adder": ModifierAdder([Remove(sites, "CO"), Swap(sites, ["Au", "Cu"])]),
+        "adder": ModifierAdder([desorb("CO"), Swap(sites, ["Au", "Cu"])]),
         "crot": ClusterRotate(cluster_sites, max_angle=20),
         "ctrans": ClusterTranslate(cluster_sites, max_displace=0.3),
     }
@@ -80,7 +80,7 @@ def test_one_seeded_stream_is_reproducible_and_not_reset_per_call(slab):
     assert np.array_equal(a1.positions, b1.positions)       # same seed -> same stream
     assert not np.array_equal(a1.positions, a2.positions)   # stream advances (old code re-seeded every call)
     # Gcbh-style injection of a shared generator
-    m1, m2 = Remove(sites, "CO"), Remove(sites, "CO")
+    m1, m2 = desorb("CO"), desorb("CO")
     m1.set_rng(np.random.default_rng(1)); m2.set_rng(np.random.default_rng(1))
     assert m1.get_modified_atoms(slab) == m2.get_modified_atoms(slab)
 
@@ -92,7 +92,7 @@ def test_empty_candidates_raise_cleanly(slab):
     with pytest.raises(NoReasonableStructureFound):
         Translate(nothing).get_modified_atoms(slab)
     with pytest.raises(NoReasonableStructureFound):
-        Remove(FlexibleSites(constraints=True), "NH3").get_modified_atoms(slab)
+        desorb("NH3").get_modified_atoms(slab)
     with pytest.raises(NoReasonableStructureFound):
         Swap(FlexibleSites(constraints=True), ["Au", "Pt"]).get_modified_atoms(slab)  # no Pt present
     with pytest.raises(NoReasonableStructureFound):

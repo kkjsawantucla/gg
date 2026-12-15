@@ -8,8 +8,18 @@ Migration notes (0.9)
   ``{fragment, external, max_bond}`` entries and deletion goes through fragment matching. Overlapping matches are not
   merged any more (a disjoint subset is deleted and the rest logged); previously their union was deleted.
 * ``Rule.apply_traced`` change records have a ``molecular`` list; grammar events carry ``molecular``.
-* Not yet retired: ``Add``, ``AddBi``, ``Remove`` (kept as legacy references and for their tests),
-  ``Replace``, ``Swap``, ``Rattle``, ``Translate``, ``ClusterTranslate``, ``ClusterRotate``, ``ModifierAdder``.
+* **Retired:** ``gg.modifiers.Add``, ``AddBi`` and ``Remove`` (module ``gg.modifiers.add`` is gone; ``gg.utils_add``
+  keeps only ``generate_surf_sites``, ``draw_one`` and ``minimum_image_distance``). Replacements: ``gg.transform.adsorb`` /
+  ``desorb`` (Python), ``preset: add_fragment`` / ``remove_fragment`` (YAML, replaces ``type: Add`` / ``Remove``), the
+  ``add_fragment`` / ``remove_fragment`` actions, and the ``add_mono`` / ``add_bi`` scripts (same flags except
+  ``-norm_meth``, ``-un_meth``, ``-un_deg``, ``-ads_err`` now a relative site-distance tolerance). Argument table in
+  :doc:`modifiers`. ``lazy`` / ``unique_method`` / ``normal_method`` / ``ads_dist`` / ``ads_rotate`` have no equivalent:
+  sampling is lazy by construction, heights follow ``site.height`` / the bond rule, orientation is ``placement.orientation``.
+  Candidate sets differ from 0.8 where 0.8 was wrong (see :doc:`molecular_placement`).
+* ``Replace`` and ``Swap`` inherit an internal ``SubgraphModifier`` (the matching code of the old ``Remove``); ``Rattle``,
+  ``Translate``, ``ClusterTranslate``, ``ClusterRotate`` and ``ModifierAdder`` are unchanged.
+* ``TransformModifier(print_movie=True)`` now enumerates every placement of a fragment action (not one random draw per
+  match); ``max_variants`` bounds it.
 
 Migration notes (0.8)
 =====================

@@ -57,7 +57,7 @@ Attaching modifiers to GCBH
 ``Gcbh`` needs at least one structure modifier before ``run(...)`` can sample new structures.
 Attach modifiers with ``add_modifier(instance, name)`` where:
 
-* ``instance`` is a modifier object (for example ``Add``, ``Remove``, ``Replace``, ``Swap``, or ``ModifierAdder``).
+* ``instance`` is a modifier object (for example ``adsorb(...)`` / ``desorb(...)`` fragment modifiers, ``Replace``, ``Swap``, or ``ModifierAdder``).
 * ``name`` is a unique label used in logs and for adaptive modifier weighting.
 
 If a duplicate ``name`` is provided, ``Gcbh`` raises an error.
@@ -65,12 +65,12 @@ If a duplicate ``name`` is provided, ``Gcbh`` raises an error.
 .. code-block:: python
 
     from gg.gcbh import Gcbh
-    from gg.modifiers import Add, Remove
+    from gg.transform import adsorb, desorb
 
     G = Gcbh(atoms, config_file="input.yaml")
 
-    add_o = Add(surface_sites, "O", surf_coord=[2, 3], surf_sym=["Cu"])
-    rem_o = Remove(cluster_sites, "O")
+    add_o = adsorb("O", 1, [2, 3], {"element": "Cu", "depth": 1})
+    rem_o = desorb("O")
 
     G.add_modifier(add_o, "Add O")
     G.add_modifier(rem_o, "Remove O")

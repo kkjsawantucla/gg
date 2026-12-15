@@ -3,7 +3,9 @@
 import pytest
 from ase.build import fcc111, add_adsorbate
 from ase import Atoms
-from gg.modifiers import Remove, Replace, Swap, Rattle, Translate, ModifierAdder
+from gg.modifiers import Replace
+from gg.modifiers import Swap, Rattle, Translate, ModifierAdder
+from gg.transform import desorb
 from gg.predefined_sites import FlexibleSites
 
 
@@ -33,13 +35,7 @@ def test_remove_modifier_uniqueness(slab_with_multiple_co):
     sites = FlexibleSites(constraints=True)
 
     # Initialize Remove modifier with print_movie=True to get all possible removals
-    remover = Remove(
-        surface_sites=sites,
-        to_del="CO",
-        max_bond_ratio=1.2,
-        print_movie=True,
-        unique=True,
-    )
+    remover = desorb("CO", print_movie=True, unique=True)
 
     # Apply modifier
     unique_structures = remover.get_modified_atoms(slab_with_multiple_co)
@@ -153,13 +149,7 @@ def test_modifier_adder(slab_with_multiple_co):
     sites = FlexibleSites(constraints=True,contact_error=0.25, com=0.5)
 
     # Initialize Remove modifier
-    remover = Remove(
-        surface_sites=sites,
-        to_del="CO",
-        max_bond_ratio=1.2,
-        print_movie=True,
-        unique=True,
-    )
+    remover = desorb("CO", print_movie=True, unique=True)
 
     # Initialize Swap modifier
     swapper = Swap(

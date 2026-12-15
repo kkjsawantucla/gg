@@ -560,7 +560,7 @@ class Gcbh(Dynamics):
         Args:
             exclude: modifiers that already failed to propose a structure in this step. Only
             learning policies (``policy.excludes_unavailable``) honour it: a deterministic
-            selector would otherwise ask the same unavailable modifier (e.g. ``Remove`` on a
+            selector would otherwise ask the same unavailable modifier (e.g. a desorption modifier on a
             clean surface) forever. The historical policies ignore it, which keeps their
             random stream unchanged.
         Returns:

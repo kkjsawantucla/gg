@@ -101,10 +101,15 @@ def test_unknown_policy_is_rejected():
         make_policy("nope")
 
 
+MODS = ("add", "remove", "rattle")
+
+
 @pytest.mark.parametrize("name", ["ucb", "thompson", "exp3", "novelty_eps"])
 def test_gcbh_with_bandit_policy_restarts_bit_for_bit(workdir, name):  # noqa: F811
+    # a geometric move (rattle) keeps the search supplied with structures: with only adsorb/desorb on a bare 3x3 slab
+    # the handful of graph-distinct adsorbate sites is exhausted after a few rejected steps
     cfg = CONFIG + f"modifier_policy: {name}\n"
-    full = make(cfg)
+    full = make(cfg, modifiers=MODS)
     full.run(steps=6)
     ref = fingerprint(full), no_time(full.policy.state_dict())
     for f in workdir.iterdir():
@@ -113,9 +118,9 @@ def test_gcbh_with_bandit_policy_restarts_bit_for_bit(workdir, name):  # noqa: F
             shutil.rmtree(f)
         else:
             f.unlink()
-    part = make(cfg)
+    part = make(cfg, modifiers=MODS)
     part.run(steps=3)
-    again = make(cfg, restart=True)
+    again = make(cfg, restart=True, modifiers=MODS)
     assert again.policy.state_dict()["n_updates"] == 3
     again.run(steps=3)
     assert (fingerprint(again), no_time(again.policy.state_dict())) == ref

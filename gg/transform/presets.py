@@ -368,3 +368,46 @@ def island_growth(element, select=None, max_distance=3.2, hop_distance=8.0, extr
                far={"atom": "X", "max": 1.0})
     return _rule(f"{element} island growth", {"atoms": {"X": _atom(element, select), "Y": _atom(element, select)}},
                  [{"move": {"atom": "X", "to": to}}], extra, composition={"conserve": True})
+
+
+# ----------------------------------------------------------------------------- molecular fragments (0.9)
+def _species(species):
+    """Plain definition of a fragment given as Fragment / Atoms (names and mappings pass through)."""
+    from ase import Atoms  # pylint: disable=import-outside-toplevel
+    from gg.transform.fragments import Fragment  # pylint: disable=import-outside-toplevel
+    return Fragment.coerce(species).to_spec() if isinstance(species, (Fragment, Atoms)) else species
+
+
+@register_preset("add_fragment")
+def add_fragment_preset(species, denticity=None, coordination=(1, 2, 3), surface=None, anchors=None, tag=-1,
+                        placement=None, height=None, extra=None):
+    """Place a molecular fragment (any element is a one-atom fragment) through ``denticity`` anchors on sites of
+    ``coordination`` of the ``surface`` selection (default: exposed atoms). Grand canonical."""
+    arg = {"species": _species(species), "tag": tag, "site": {"coordination": list(coordination)}}
+    if surface is not None:
+        arg["site"]["surface"] = surface
+    if height is not None:
+        arg["site"]["height"] = height
+    if denticity is not None:
+        arg["denticity"] = denticity
+    if anchors is not None:
+        arg["anchors"] = anchors
+    if placement:
+        arg["placement"] = placement
+    name = species if isinstance(species, str) else "fragment"
+    return _rule(f"add {name}", {"atoms": {}}, [{"add_fragment": arg}], extra)
+
+
+@register_preset("remove_fragment")
+def remove_fragment_preset(species, external=None, region=None, select="one", overlap="error", extra=None):
+    """Remove an instance of a fragment (``select: one`` | ``all``); ``external``: ``{allow, forbid, max}``
+    restrictions on bonded atoms outside the fragment (the former ``allow_external_symbols`` /
+    ``max_external_neighbors``). Grand canonical."""
+    frag = {"species": _species(species)}
+    if external:
+        frag["external"] = external
+    if region is not None:
+        frag["region"] = region
+    name = species if isinstance(species, str) else "fragment"
+    return _rule(f"remove {name}", {"fragment": frag},
+                 [{"remove_fragment": {"select": select, "overlap": overlap}}], extra)

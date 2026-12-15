@@ -11,7 +11,7 @@ python run.py --steps 10   # also run a short seeded Graph-GCBH search
 
 | Example | System | Shows | Calculator for `--steps` |
 |---|---|---|---|
-| `01_Cu111_OH` | Cu(111) + H2O + O | adsorption (historical `Add` via YAML), H2O/OH dissociation and association (rule with reverse, presets), surface <-> subsurface O, O insertion between layers 1 and 2 | EMT |
+| `01_Cu111_OH` | Cu(111) + H2O + O | adsorption (`add_fragment` preset via YAML), H2O/OH dissociation and association (rule with reverse, presets), surface <-> subsurface O, O insertion between layers 1 and 2 | EMT |
 | `02_CuZn_alloy` | Cu-Zn(111) slab | surface-subsurface and surface-bulk segregation, local/nonlocal swaps, multi-pair exchange, grand-canonical Cu <-> Zn | bookkeeping |
 | `03_CeO2_defects` | CeO2(111) | O vacancy (surface, subsurface), refilling, vacancy migration, O interstitial, Frenkel, Schottky, substitution | bookkeeping |
 | `04_silica_alumina` | hydroxylated silica on alumina | proton transfer, longer H hops, hydroxyl reorientation, water dissociation, dehydroxylation | bookkeeping |

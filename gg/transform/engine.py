@@ -55,6 +55,10 @@ class TransformationError(NoReasonableStructureFound):
     """The transformation cannot produce a valid candidate here (not an energetic judgement)."""
 
 
+class PlacementsExhausted(TransformationError):
+    """Enumeration of the placements of a fragment action has reached its end."""
+
+
 # ----------------------------------------------------------------------------- working state
 class _State:
     """Structure being transformed. Labels refer to persistent ids, so they survive deletions."""
@@ -68,6 +72,7 @@ class _State:
         self.changed, self.removed, self.added = set(), set(), set()
         self.records = []  # molecular provenance of fragment actions (see gg.transform.molecular)
         self.skipped_overlaps = 0
+        self.variant = None  # index of the placement to build (exhaustive enumeration), None: sample
         self._ctx = None
 
     def invalidate(self):
@@ -475,7 +480,7 @@ def _counts(atoms: Atoms) -> dict:
 
 # ----------------------------------------------------------------------------- rule
 _RULE_KEYS = {"pattern", "actions", "expect", "composition", "protect", "contact_error", "max_matches",
-              "max_attempts", "name", "chemical_potential", "substrate_elements", "repeat", "max_search"}
+              "max_attempts", "name", "chemical_potential", "substrate_elements", "repeat", "max_search", "max_variants"}
 
 
 class Rule:
@@ -546,12 +551,17 @@ class Rule:
         candidate is then fully determined by the match (finite, exactly enumerable)."""
         return all(name in DISCRETE_ACTIONS for name, _ in self.actions)
 
+    @property
+    def enumerates_placements(self) -> bool:
+        """True if the rule contains a fragment action with several placements per match."""
+        return any(n in ("add_fragment", "move_fragment", "reanchor_fragment") for n, _ in self.actions)
+
     def apply(self, atoms: Atoms, match: dict, rng: np.random.Generator) -> Atoms:
         """New structure from ``atoms`` (not modified) and one pattern match; raises
         :class:`TransformationError` if the candidate is invalid."""
         return self.apply_traced(atoms, match, rng)[0]
 
-    def apply_traced(self, atoms: Atoms, match: dict, rng: np.random.Generator):
+    def apply_traced(self, atoms: Atoms, match: dict, rng: np.random.Generator, variant: Optional[int] = None):
         """:meth:`apply` plus the change record ``{changed, removed, added, labels, molecular}``
         (persistent ids; ``labels`` maps pattern / added labels to ids; ``molecular`` lists the
         fragment-action records: fragment, anchors, sites, images, residuals)."""
@@ -561,6 +571,7 @@ class Rule:
         protected = set(int(i) for i in work.arrays["gg_id"][self.context(work).indices(self.protect)]) \
             if self.protect else set()
         state = _State(work, self, match, frozenset(protected))
+        state.variant = variant
         for name, arg in self.actions:
             ACTIONS[name](state, arg, rng)
         self._validate(state, before, protected, atoms)
@@ -734,6 +745,17 @@ class TransformModifier(ParentModifier):
         for rule in self.rules:
             matches, _ = rule.matches(self.atoms)
             for match in matches:
+                if rule.enumerates_placements and rule.n_repeat(self.rng) == 1:
+                    # every placement of the fragment action, not one random draw
+                    rule.enum_cache = {}
+                    for k in range(int(rule.spec.get("max_variants", 100000))):
+                        try:
+                            movie.append(rule.apply_traced(self.atoms, match, self.rng, variant=k)[0])
+                        except PlacementsExhausted:
+                            break
+                        except TransformationError:
+                            continue
+                    continue
                 try:
                     movie.append(self._apply_repeated(rule, self.atoms, match))
                 except TransformationError:

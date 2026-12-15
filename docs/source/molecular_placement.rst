@@ -58,7 +58,8 @@ Legacy defects found during the audit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Differences from legacy behaviour are deliberate and each is pinned by a test in
-``tests/test_fragment_legacy_parity.py``:
+``tests/test_fragment_legacy_parity.py`` against ``tests/data/legacy_reference.json`` (generated from gg 0.8.0 before
+the legacy modifiers were removed):
 
 1. **"Minimum image" in oblique cells.** ``utils_add.minimum_image_distance`` rounds fractional coordinates
    component-wise, which is not the minimum image for non-orthogonal cells (all ``fcc111`` slabs). On a 3x3
@@ -250,7 +251,7 @@ adsorption and removal with network provenance.
 Benchmarks
 ----------
 
-``python benchmarks/molecular_placement.py`` (CPU, ASE only; Cu(111) n x n x 3, same fragment and site
+``python benchmarks/molecular_placement.py`` (CPU, ASE only; the legacy rows were measured with gg 0.8.0 before retirement and are stored in ``benchmarks/results/molecular_placement.json``; Cu(111) n x n x 3, same fragment and site
 definition for both implementations; legacy exists for <= 2 anchors; engine denticity 3 is carbonate on top
 sites with ``pair_tolerance=0.3``; times from one run on the development container, single thread; raw data in
 ``benchmarks/results/molecular_placement.json``):
@@ -297,6 +298,6 @@ Limitations and open items
   anchor sets that would need the opposite order are rejected as pointing into the surface (see the ZnOH test).
 * Site normals use the free-direction of the site atoms; strongly corrugated or concave surfaces may need
   ``orientation: sampled`` and a larger ``contact_error`` tolerance.
-* Legacy ``Add``, ``AddBi``, ``Remove`` remain importable as validation references (see :doc:`migration`);
-  ``Replace``, ``Swap``, ``Rattle``, ``Translate``, ``ClusterTranslate``, ``ClusterRotate`` and ``ModifierAdder``
-  are not yet migrated.
+* ``Add``, ``AddBi`` and ``Remove`` are retired (:doc:`migration`). ``Replace`` and ``Swap`` still sit on an internal
+  subgraph-matching base class, and ``Rattle``, ``Translate``, ``ClusterTranslate``, ``ClusterRotate`` and
+  ``ModifierAdder`` are unchanged: they are not molecular placement and have not been moved to the grammar.

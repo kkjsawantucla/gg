@@ -11,7 +11,7 @@ Many modifiers support ``unique_method`` and ``unique_depth`` for controlling ho
 
 New chemical moves do not need a new class: describe them as declarative rules (:doc:`transformations`,
 :doc:`transformation_presets`). Every modifier on this page can also be created from YAML
-(``type: Add`` ...) and can take its sites from the selection language through
+(``type: Rattle`` ..., or ``preset: add_fragment``) and can take its sites from the selection language through
 :class:`gg.selection.SelectionSites` (:doc:`selection`). The ``TransformModifier`` produced by a rule
 is an ordinary modifier: it works with ``ModifierAdder``, the modifier policies, population walkers,
 checkpoints and the visited-structure filter.
@@ -19,81 +19,41 @@ checkpoints and the visited-structure filter.
 Faster proposals: ``lazy=True``
 -------------------------------
 
-During a search (``print_movie=False``) ``Add``, ``AddBi`` and ``Swap`` normally build *every*
-candidate placement and keep one at random; on large surfaces that is most of the time of a step.
-With ``lazy=True`` the modifier draws one raw candidate uniformly, builds only that one and, if it is
-rejected (atoms touching, site unusable), discards it and draws again. The result is uniform over
-the valid candidates, i.e. the same distribution as the default, but the random stream is different:
-a seeded run with ``lazy=True`` is reproducible and restartable, yet not identical to the same run
-with ``lazy=False``. ``lazy`` is ignored for ``print_movie=True``. On the 206-atom ZnO/Cu example a
-proposal drops from 0.4-1.3 s to about 0.04 s.
+``Swap`` with ``lazy=True`` draws one raw candidate uniformly, builds only that one and, if it is rejected, draws
+again (uniform over the valid candidates; a different random stream than the default; ignored for
+``print_movie=True``). Fragment adsorption does not need the flag: the engine draws lazily by construction
+(see :doc:`molecular_placement`, *Proposal distributions*).
 
-Add Monodentate
----------------
+Adsorption and removal (fragment engine)
+----------------------------------------
 
-The modifier can add a monodentate adsorbate, or moiety at specific sites on the parent atoms object.
+The 0.8 modifiers ``Add``, ``AddBi`` and ``Remove`` were retired in 0.9. Mono-, bi- and N-dentate adsorption and
+fragment removal are provided by the fragment engine (:doc:`molecular_placement`); ``adsorb`` and ``desorb`` return
+ordinary modifiers (``TransformModifier``).
 
 .. code-block:: python
 
-  from gg.modifiers import Add
-  from gg.predefined_sites import FlexibleSites
-  from ase.build import fcc111
+  from gg.transform import adsorb, desorb
 
-  atoms = fcc111("Pt", size=(3, 3 , 4), vacuum=10.0)
+  surface = {"element": "Pt", "depth": 1}                     # a selection (gg.selection)
+  add_OH = adsorb("OH", denticity=1, coordination=[1, 2, 3], surface=surface, print_movie=True, unique=True)
+  add_formate = adsorb("HCOO", denticity=2, coordination=[1, 2, 3], surface=surface, print_movie=True, unique=True)
+  remove_OH = desorb("OH", external={"allow": ["Pt"]}, print_movie=True)
 
-  FS = FlexibleSites(constraints=True,max_bond_ratio=1.2) #Define class to figure out surface
-  add_OH = Add(FS, ads="OH", surf_coord=[1,2,3], ads_id=["O"], surf_sym=["Pt"], print_movie=True, unique=True)
+====================================================  =========================================================
+0.8 argument                                          0.9 equivalent
+====================================================  =========================================================
+``ads`` / ``to_del``                                  ``species`` (name, ``ase.Atoms``, ``Fragment``)
+``ads_id``                                            ``denticity`` or ``anchors=[{"atom": "O"}, ...]``
+``surf_coord``                                        ``coordination``
+``surf_sym`` + ``Sites``                              ``surface`` selection
+``add_ads_error``                                     ``placement={"pair_tolerance": ...}``
+``allow_external_symbols`` / ``max_external_neighbors``  ``external={"allow": [...], "max": n}``
+``lazy``                                              not needed (``sampling: uniform`` is lazy)
+====================================================  =========================================================
 
-  modified_atoms = add_OH.get_modified_atoms(atoms) #Atoms with the adsorbate
-
-.. autoclass:: gg.modifiers.add.Add
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-Add Bidentate
----------------
-
-The modifier can add a bidentate adsorbate, or moiety at specific sites on the parent atoms object.
-
-.. code-block:: python
-
-  from gg.modifiers import AddBi
-  from gg.predefined_sites import FlexibleSites
-  from ase.build import fcc111
-
-  atoms = fcc111("Pt", size=(3, 3 , 4), vacuum=10.0)
-
-  FS = FlexibleSites(constraints=True,max_bond_ratio=1.2) #Define class to figure out surface
-  add_formate = AddBi(FS, ads="HCOO", surf_coord=[1,2,3], ads_id=["O"], surf_sym=["Pt"], print_movie=True, unique=True)
-
-  modified_atoms = add_formate.get_modified_atoms(atoms) #Atoms with the adsorbate
-
-.. autoclass:: gg.modifiers.add.AddBi
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
-
-Remove Adsorbate
-----------------
-
-Remove an adsorbate from the surface
-
-.. code-block:: python
-
-  from gg.modifiers import Remove
-  from gg.predefined_sites import FlexibleSites
-
-  FS = FlexibleSites(constraints=True,max_bond_ratio=1.2) #Define class to figure out surface  
-  remove_OH = Remove(FS, to_del="OH", print_movie=True)
-
-  atoms = read("POSCAR_with_OH") #The atoms object that has OHs to be removed
-  modified_atoms = remove_OH.get_modified_atoms(atoms) #Atoms with the adsorbate
-
-.. autoclass:: gg.modifiers.modifiers.Remove
-  :members: get_modified_atoms
-  :undoc-members:
-  :show-inheritance:
+In a configuration file use ``preset: add_fragment`` / ``preset: remove_fragment`` (see
+:func:`gg.transform.presets.add_fragment_preset`).
 
 Replace Atoms/Molecules
 -----------------------
@@ -199,15 +159,14 @@ Combine multiple modifiers into a single sequential modifier. The following exam
 
 .. code-block:: python
 
-  from gg.modifiers import Add, ModifierAdder
-  from gg.predefined_sites import FlexibleSites
+  from gg.modifiers import ModifierAdder
+  from gg.transform import adsorb
   from ase.build import fcc111
 
   atoms = fcc111("Pt", size=(3, 3 , 4), vacuum=10.0)
 
-  FS = FlexibleSites(max_bond_ratio=1.2,com=0.5)
-  add_H = Add(FS, ads="H", surf_coord=[1], ads_id=["H"], surf_sym=["Pt","O"],print_movie=True)
-  add_OH = Add(FS, ads="OH", surf_coord=[1], ads_id=["O"], surf_sym=["Pt"],print_movie=True)
+  add_H = adsorb("H", 1, [1], {"element": ["Pt", "O"], "depth": 1}, print_movie=True)
+  add_OH = adsorb("OH", 1, [1], {"element": "Pt", "depth": 1}, print_movie=True)
   add_H2O = ModifierAdder([add_OH, add_H], print_movie=True, unique=True)
 
   modified_atoms = add_H2O.get_modified_atoms(atoms)

@@ -3,11 +3,11 @@ Command Line Tools
 
 The main command line interface is ``gg`` (:doc:`cli`). The historical scripts below remain available.
 
-We have created simple command line tools as a wrapper to the Add :ref:`Modifiers` so they can be used independently.
+We have created simple command line tools as a wrapper to the fragment placement engine (:doc:`molecular_placement`) so they can be used independently.
 
 Add Mono
 --------
-Base: :ref:`Add Monodentate`
+Base: ``gg.transform.adsorb`` (one anchor)
 
 .. code-block:: bash
 
@@ -18,7 +18,7 @@ Base: :ref:`Add Monodentate`
 
 Add Bi
 ------
-Base: :ref:`Add Bidentate`
+Base: ``gg.transform.adsorb`` (two anchors; ``-ads_err`` is the relative site-distance tolerance)
 
 .. code-block:: bash
 

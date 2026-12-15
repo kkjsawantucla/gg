@@ -205,12 +205,11 @@ modifiers:
       pattern: {atoms: {O: O, H1: H, H2: H}, bonds: [[O, H1]], not_bonded: [[O, H2]], distances: [[O, H2, null, 4.5]]}
       actions: [{bond: {atom: H2, to: O}}]
   add_O:
-    type: Add
-    sites: {surface: substrate}
-    ads: O
-    surf_coord: [3]
-    surf_sym: [Cu]
-    ads_id: [O]
+    preset: add_fragment
+    species: O
+    denticity: 1
+    coordination: [3]
+    surface: {element: Cu, depth: 1}
   both:
     type: ModifierAdder
     modifiers: [add_O, water]

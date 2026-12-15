@@ -31,7 +31,7 @@ from typing import Optional
 import numpy as np
 from ase import Atoms
 from gg.selection import ensure_ids, index_of_ids
-from gg.transform.engine import (TransformationError, _State, register_action)
+from gg.transform.engine import (PlacementsExhausted, TransformationError, _State, register_action)
 from gg.transform.fragments import Fragment, FragmentError
 from gg.transform.multianchor import (FragmentPlacer, PlacementError, SearchBudget, append_fragment)
 
@@ -58,6 +58,21 @@ def _placer(state: _State, fragment: Fragment, arg: dict, ignore=(), exclude_key
         raise TransformationError(str(exc)) from exc
 
 
+def _choose(state: _State, placer: FragmentPlacer, rng):
+    """The placement to build: a random draw, or (``state.variant`` set by enumeration) the k-th unique one."""
+    if state.variant is None:
+        return placer.sample_one(rng)
+    cache = getattr(state.rule, "enum_cache", None)
+    if cache is None:
+        cache = state.rule.enum_cache = {}
+    key = (state.atoms.positions.tobytes(), tuple(sorted(state.labels.items())))
+    if key not in cache:
+        cache[key] = placer.enumerate(unique=True)
+    if state.variant >= len(cache[key]):
+        raise PlacementsExhausted("all placements enumerated")
+    return cache[key][state.variant]
+
+
 def _pids(atoms: Atoms, indices) -> list:
     ids = ensure_ids(atoms)
     return [int(ids[i]) for i in indices]
@@ -76,7 +91,7 @@ def _register_labels(state: _State, fragment: Fragment, ids: list, prefix: Optio
 def _add_fragment(state: _State, arg, rng):
     fragment = Fragment.coerce(arg["species"])
     placer = _placer(state, fragment, arg)
-    placement = placer.sample_one(rng)
+    placement = _choose(state, placer, rng)
     if placement is None:
         raise TransformationError(
             f"no valid placement for {fragment.name} (assignments {placer.stats['assignments']}, residual "
@@ -155,7 +170,7 @@ def _relocate(state: _State, arg: dict, rng, mode: str):
     old_ids = ensure_ids(atoms)
     old = {"anchors": [{"atom": inst.labels[a], "host_ids": [int(old_ids[h]) for h in hosts]}
                        for a, hosts in sorted(_bound_anchors(state, inst, idx).items())]}
-    placement = placer.sample_one(rng)
+    placement = _choose(state, placer, rng)
     if placement is None:
         raise TransformationError(
             f"no alternative placement for {inst.name} (assignments {placer.stats['assignments']}, "
@@ -276,3 +291,24 @@ def remove_all_fragments(atoms: Atoms, fragment, external: Optional[dict] = None
 
 
 __all__ = ["select_disjoint", "remove_all_fragments", "index_of_ids"]
+
+
+def adsorb(species, denticity=None, coordination=(1, 2, 3), surface=None, weight: float = 1.0, seed=None,
+           named=None, **kw):
+    """:class:`~gg.transform.engine.TransformModifier` that adds ``species`` (the replacement of the legacy
+    ``Add`` / ``AddBi``); ``surface`` is a selection (e.g. ``{"element": "Cu", "depth": 1}``)."""
+    from gg.config import PRESETS  # pylint: disable=import-outside-toplevel
+    from gg.transform.engine import TransformModifier  # pylint: disable=import-outside-toplevel
+    rule = PRESETS["add_fragment"](species, denticity, coordination, surface, **{
+        k: kw.pop(k) for k in ("anchors", "tag", "placement", "height", "extra") if k in kw})
+    return TransformModifier(rule, named=named, weight=weight, seed=seed, **kw)
+
+
+def desorb(species, external=None, region=None, select="one", overlap="error", weight: float = 1.0, seed=None,
+           named=None, **kw):
+    """:class:`~gg.transform.engine.TransformModifier` that removes an instance of ``species`` (the
+    replacement of the legacy ``Remove``)."""
+    from gg.config import PRESETS  # pylint: disable=import-outside-toplevel
+    from gg.transform.engine import TransformModifier  # pylint: disable=import-outside-toplevel
+    rule = PRESETS["remove_fragment"](species, external, region, select, overlap)
+    return TransformModifier(rule, named=named, weight=weight, seed=seed, **kw)

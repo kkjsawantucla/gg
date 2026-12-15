@@ -283,15 +283,12 @@ class Translate(ParentModifier):
         return self.atoms
 
 
-class Remove(
+class SubgraphModifier(
     ParentModifier,
 ):
-    """Modifier that randomly removes an atom or molecule.
-
-    .. note:: Legacy reference implementation. ``Gcbh`` gas deletion no longer uses it; new code should use
-       ``pattern: {fragment: ...}`` with ``remove_fragment`` (explicit overlap handling, external-neighbour
-       restrictions, protected atoms).
-    """
+    """Internal base of ``Swap`` and ``Replace``: subgraph matching of a molecule with external-neighbour
+    restrictions. The public ``Remove`` modifier was retired in 0.9 (use ``remove_fragment`` /
+    :func:`gg.transform.desorb`); this base disappears when ``Swap``/``Replace`` move to the grammar."""
 
     def __init__(
         self,
@@ -594,7 +591,7 @@ class Swap(
 
 
 class Replace(
-    Remove,
+    SubgraphModifier,
 ):
     """Modifier that replaces one atoms object with another"""
 

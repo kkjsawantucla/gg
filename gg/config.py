@@ -11,12 +11,11 @@ Format::
         weight: 1.0
         rule: {pattern: ..., actions: ...}         # or rules: [..] for several
         reverse: {pattern: ..., actions: ...}      # optional reverse transformation
-      add_O:                                       # any historical modifier class
-        type: Add
-        sites: {surface: substrate}                # selection -> SelectionSites
-        ads: O
-        surf_coord: [2, 3]
-        surf_sym: [Cu]
+      add_O:                                       # a fragment preset (see gg.transform.presets)
+        preset: add_fragment
+        species: O
+        coordination: [2, 3]
+        surface: {surface: substrate}
       swap_O:
         type: ModifierAdder
         modifiers: [add_O, dissociate_water]       # names of modifiers defined above

@@ -136,41 +136,12 @@ def test_o2_modes():
 
 
 # ------------------------------------------------------------------ bidentate: legacy coverage
-def test_bidentate_covers_legacy_candidate_set_and_extras_are_true_periodic_images():
-    from gg.data import adsorbates
-    from gg.modifiers import AddBi
-    from gg.predefined_sites import FlexibleSites
-    from gg.utils_add import _add_bi_pairs, rotate_bi
-    from gg.utils import get_ref_pos_index
+def test_bidentate_enumeration_is_deterministic():
     a = cu111()
-    a.set_constraint(FixAtoms([i for i, t in enumerate(a.get_tags()) if t > 1]))  # legacy sites = free atoms
-    ss = FlexibleSites(constraints=True, max_bond=2)
-    g, idx = ss.get_graph(a), [i for i in ss.get_sites(a) if a[i].symbol == "Cu"]
-    ads = rotate_bi(adsorbates["HCOO"].copy(), [0, 3])
-    legacy = _add_bi_pairs(a, ads, g, idx, [1, 2], [0, 3], 0.5)
-    legacy_pairs = {frozenset([frozenset(x), frozenset(y)]) for x, y in legacy}
-    f = Fragment(adsorbates["HCOO"], anchors=[[0, 3]], labels=["O1", "C", "H", "O2"])
-    pl = FragmentPlacer(a, f, denticity=2, site={"coordination": [1, 2], "surface": {"element": "Cu", "depth": 1}})
-    new = pl.enumerate(unique=True)
-    new_pairs = {frozenset(frozenset(m) for m in p.site_members) for p in new}
-    assert legacy_pairs <= new_pairs                       # no legacy candidate is lost
-    # every additional pair satisfies the window with the TRUE minimum-image distance of the legacy reference
-    # points, while the legacy fractional-rounding "minimum image" puts it outside (oblique hexagonal cell)
-    from ase.geometry import find_mic
-    from gg.utils_add import generate_surf_sites, minimum_image_distance
-    sites = generate_surf_sites(a, g, idx, [1, 2])
-    d_mol = ads.get_distance(0, 3)
-    extras = new_pairs - legacy_pairs
-    assert len(extras) == 78
-    for extra in extras:
-        m1, m2 = [[s for s in sites if set(s) == set(m)][0] for m in extra]
-        r1, r2 = get_ref_pos_index(m1, a, g), get_ref_pos_index(m2, a, g)
-        true = np.linalg.norm(find_mic(np.array([r2 - r1]), a.cell, a.pbc)[0][0])
-        assert abs(true - d_mol) <= 0.5 * d_mol + 1e-9
-        assert abs(minimum_image_distance(r1, r2, a.cell[:]) - d_mol) > 0.5 * d_mol
-    # fully deterministic
-    assert [p.key for p in new] == [p.key for p in FragmentPlacer(
-        a, f, denticity=2, site={"coordination": [1, 2], "surface": {"element": "Cu", "depth": 1}}).enumerate(unique=True)]
+    kw = dict(denticity=2, site={"coordination": [1, 2], "surface": {"element": "Cu", "depth": 1}})
+    k1 = [p.key for p in FragmentPlacer(a, "HCOO", **kw).enumerate(unique=True)]
+    k2 = [p.key for p in FragmentPlacer(a, "HCOO", **kw).enumerate(unique=True)]
+    assert k1 == k2 and len(k1) == len(set(k1))
 
 
 def test_bidentate_geometry_and_anchor_residuals():

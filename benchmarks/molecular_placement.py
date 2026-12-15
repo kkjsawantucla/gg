@@ -1,4 +1,7 @@
-"""Benchmark of fragment placement: legacy ``Add``/``AddBi`` vs the unified multi-anchor engine (CPU only).
+"""Benchmark of the multi-anchor fragment placement engine (CPU only).
+
+The legacy ``Add``/``AddBi`` rows of ``results/molecular_placement.json`` were measured with gg 0.8.0 before those
+modifiers were retired (same slabs, fragments and site definitions); this script reproduces the engine rows.
 
     python benchmarks/molecular_placement.py [--sizes 3 4 5 6] [--out benchmarks/molecular_placement.json]
 
@@ -10,8 +13,6 @@ valid configurations. Legacy has no pruning counters (it enumerates site pairs t
 are reported as the number of site pairs it considers.
 """
 import argparse
-import contextlib
-import io
 import json
 import time
 import tracemalloc
@@ -19,8 +20,6 @@ import numpy as np
 from ase.build import fcc111
 from ase.constraints import FixAtoms
 from gg.data import adsorbates
-from gg.modifiers import Add, AddBi
-from gg.predefined_sites import FlexibleSites
 from gg.transform import Fragment, FragmentPlacer
 
 SITE = {"coordination": [1, 2], "surface": {"element": "Cu", "depth": 1}}
@@ -40,29 +39,6 @@ def timed(fn):
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     return out, dt, peak / 2 ** 20
-
-
-def quiet(fn):
-    with contextlib.redirect_stdout(io.StringIO()):
-        return fn()
-
-
-def legacy_case(a, denticity):
-    ss = FlexibleSites(constraints=True, max_bond=2)
-    if denticity == 1:
-        mk = lambda **kw: Add(ss, "OH", surf_coord=[1, 2], surf_sym=["Cu"], ads_id=["O"], ads_dist=1.8, **kw)
-    else:
-        mk = lambda **kw: AddBi(ss, adsorbates["HCOO"], surf_coord=[1, 2], surf_sym=["Cu"], ads_id=["O"], ads_dist=1.9, **kw)
-    movie, t_all, mem = timed(lambda: quiet(lambda: mk(print_movie=True, unique=False).get_modified_atoms(a)))
-    m = mk(lazy=True)
-    m.set_rng(np.random.default_rng(0))
-    _, t_first, _ = timed(lambda: quiet(lambda: m.get_modified_atoms(a)))
-    t_batch = 0.0
-    for _ in range(10):
-        _, dt, _ = timed(lambda: quiet(lambda: m.get_modified_atoms(a)))
-        t_batch += dt
-    return {"impl": "legacy", "enumerate_s": t_all, "peak_MiB": mem, "first_s": t_first, "batch10_s": t_batch,
-            "candidates": len(movie), "unique_assignments": len(movie)}  # one candidate per site pair by construction
 
 
 def new_case(a, denticity):
@@ -99,7 +75,7 @@ def main():
     for n in args.sizes:
         a = slab(n)
         for d in (1, 2, 3):
-            for fn in ((legacy_case, new_case) if d < 3 else (new_case,)):
+            for fn in (new_case,):
                 row = {"n": n, "atoms": len(a), "denticity": d, **fn(a, d)}
                 rows.append(row)
                 print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()}), flush=True)

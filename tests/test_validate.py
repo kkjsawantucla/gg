@@ -35,7 +35,7 @@ _RULE = {"pattern": {"atoms": {"O": "O", "H": "H"}, "bonds": [["O", "H"]]}, "act
      "modifiers.m.rule.composition", "exceeds max"),
     ({"modifiers": {"m": {"preset": "dissociat"}}}, "modifiers.m.dissociat", "did you mean 'dissociate'"),
     ({"modifiers": {"m": {"preset": "dissociate"}}}, "modifiers.m", "requires 'bond'"),
-    ({"modifiers": {"m": {"type": "Add", "ads": "O", "surf_cord": [3]}}}, "modifiers.m.surf_cord", "surf_coord"),
+    ({"modifiers": {"m": {"preset": "add_fragment", "species": "O", "coordinaton": [3]}}}, "modifiers.m.coordinaton", "coordination"),
     ({"modifiers": {"m": {"type": "ModifierAdder", "modifiers": ["z"]}}}, "modifiers.m.modifiers[0]", "defined above"),
     ({"modifiers": {"m": {"type": "NoSuchClass"}}}, "modifiers.m.type", "Unknown modifier type"),
     ({"modifiers": {"m": {"rule": _RULE, "preset": "dissociate"}}}, "modifiers.m", "cannot be combined"),

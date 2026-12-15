@@ -342,6 +342,14 @@ class Fragment:
             spec["external"] = dict(external)
         return spec
 
+    def to_spec(self) -> dict:
+        """Plain (JSON/YAML-serialisable) definition that :meth:`coerce` turns back into this fragment; this is what
+        enters rule hashes when a fragment object is passed to a rule."""
+        return {"name": self.name, "symbols": self.atoms.get_chemical_symbols(),
+                "positions": np.round(self.atoms.positions, 6).tolist(), "labels": list(self.labels),
+                "anchors": [[self.labels[i] for i in a] for a in self.anchor_sets],
+                "max_bond_ratio": self.max_bond_ratio, "max_bond": self.max_bond}
+
     def __repr__(self):
         return f"Fragment({self.name}, {self.formula}, anchors={[tuple(self.labels[i] for i in a) for a in self.anchor_sets]})"
 

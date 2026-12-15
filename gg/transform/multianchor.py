@@ -34,7 +34,7 @@ Proposal distributions (documented, not claimed uniform unless stated):
 
 * ``sampling="uniform"`` (default for <= 2 anchors): the valid assignments are enumerated first (cheap,
   no geometry), one is drawn uniformly among those that survive pose/contact checks (draw without
-  replacement), then one valid pose uniformly. Same distribution as the legacy lazy ``Add``/``AddBi``
+  replacement), then one valid pose uniformly. Same distribution as the retired lazy ``Add``/``AddBi``
   over (anchor variant, site/site-pair).
 * ``sampling="dfs"`` (default for >= 3 anchors): randomised depth-first search; root uniform, each
   subsequent anchor uniform among the compatible nodes. **Not uniform** over assignments (it weights
