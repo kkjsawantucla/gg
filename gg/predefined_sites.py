@@ -135,18 +135,10 @@ class SurfaceSites(Sites):
         self.com = com
         self.df = None
 
-    def get_sites(
-        self, atoms: Atoms, self_interaction: bool = False, bothways: bool = True
-    ) -> list:
+    def get_sites(self, atoms: Atoms) -> list:
         """
         Args:
             atoms (ase.Atoms): Atoms object to determine sites.
-
-            self_interaction (bool): Input of ase.neighborlist.
-            Defaults to True.
-
-            bothways (bool): Input of ase.neighborlist.
-            Defaults to False.
 
         Returns:
             list: list of atoms index considered for modifications.
@@ -156,8 +148,6 @@ class SurfaceSites(Sites):
             max_coord=self.max_coord,
             max_bond_ratio=self.max_bond_ratio,
             max_bond=self.max_bond,
-            self_interaction=self_interaction,
-            bothways=bothways,
         )
 
         # Apply COM filter

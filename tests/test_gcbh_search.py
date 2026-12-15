@@ -138,12 +138,11 @@ def test_failed_candidates_do_not_touch_archives_or_graph_set(workdir):
     assert bh.c["n_traj"] == n_traj + 1
 
 
-def test_legacy_tuple_return_and_sentinels(workdir):
+def test_optimize_must_return_optresult(workdir):
     bh = make(CONFIG + "initialize: false\n")
-    bh.optimize = lambda atoms: (atoms, -1e6)  # old-style subclass returning a sentinel
-    assert bh._relax(slab()).status == "failed"
     bh.optimize = lambda atoms: (atoms, -3.0)
-    assert bh._relax(slab()).ok
+    with pytest.raises(TypeError, match="OptResult"):
+        bh._relax(slab())
 
 
 # ---------------------------------------------------------------- graph filter vs geometric moves
@@ -260,14 +259,10 @@ def test_external_optimizer_success_and_reuse(workdir):
     assert again.message == "reused" and again.energy == res.energy
 
 
-def test_pre_archive_checkpoints_are_refused(workdir):
-    """Checkpoints of gg < 0.3 (flat dict, or versioned without the minima archive) are not restored."""
+def test_checkpoints_of_another_version_are_refused(workdir):
     bh = make()
     bh.run(steps=1)
     good = pickle.load(open("current_status.pkl", "rb"))
-    flat = {k: bh.c[k] for k in ("energy", "fe", "fe_min", "nsteps", "mod_weights")}
-    pre_archive = {**good, "state": {k: v for k, v in good["state"].items() if k != "n_archive"}}
-    for old in (flat, pre_archive):
-        pickle.dump(old, open("current_status.pkl", "wb"))
-        with pytest.raises(RuntimeError, match="gg < 0.3"):
-            make(restart=True)
+    pickle.dump({**good, "version": -1}, open("current_status.pkl", "wb"))
+    with pytest.raises(RuntimeError, match="not a version"):
+        make(restart=True)

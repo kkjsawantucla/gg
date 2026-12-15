@@ -17,6 +17,12 @@ Breaking changes
   ``"unmapped"`` is now ``"unknown"``). New ``order=`` argument (``guaranteed`` / ``assumed`` /
   ``never``). Structures receive an identity namespace (``atoms.info["gg_namespace"]``); ``gg_id`` of
   atoms added later are hashed values in ``[2^24, 2^31)`` instead of ``max + 1``.
+* ``Gcbh.optimize`` overrides must return an :class:`~gg.gcbh.OptResult`; the ``(atoms, energy)``
+  tuple form and ``OptResult`` tuple unpacking are removed. Checkpoints are restored only when their
+  ``version`` equals ``CHECKPOINT_VERSION``.
+* Removed unused arguments ``self_interaction`` / ``bothways`` of ``get_surface_sites_by_coordination``,
+  ``Sites.get_graph`` and ``SurfaceSites.get_sites``, and the alias
+  ``extract_lowest_energy_from_outlog`` (use ``extract_final_energy_from_outlog``).
 * ``Rule.apply_traced`` returns the change record; ``Rule.hash`` / ``Rule.deterministic`` added.
 * New run key ``network`` (GCBH) and ``PopulationConfig.network``; modifier files accept a top-level
   ``grammar:`` block and ``{grammar: name}`` modifiers.

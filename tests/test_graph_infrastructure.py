@@ -1,5 +1,5 @@
-"""Shared graph infrastructure (gg.graph): equivalence with the historical graph and periodic
-edge cases (small, triclinic, partially periodic cells)."""
+"""Shared graph infrastructure (gg.graph): periodic edge cases (small, triclinic, partially
+periodic cells)."""
 
 import numpy as np
 import pytest
@@ -47,7 +47,7 @@ def test_small_cell_multi_image_and_self_image():
     assert g.graph["periodic_multi"]
     mg = periodic_multigraph(sc, max_bond=3.1)
     assert mg.number_of_edges() == 3  # +a, +b, +c (one direction each)
-    # two-atom cell where atom 1 bonds to atom 0 through two images (historical RuntimeError)
+    # two-atom cell where atom 1 bonds to atom 0 through two images 
     chain = Atoms("Cu2", positions=[[0, 0, 0], [1.7, 0, 0]], cell=[3.4, 10, 10], pbc=[True, False, False])
     g = atoms_to_graph(chain, max_bond_ratio=1.2)
     edge = g.edges["Cu_0", "Cu_1"]
@@ -94,7 +94,7 @@ def test_archive_fingerprints_from_older_graph_version_are_recomputed(tmp_path):
     arch.close()
     header = json.loads(open(base + ".jsonl").readline())
     assert header["graph"]["graph_version"] == GRAPH_VERSION
-    # simulate a gg <= 0.6 header (no graph_version): stored fingerprints must not be trusted
+    # a header without the current graph_version: stored fingerprints must not be trusted
     lines = open(base + ".jsonl").read().splitlines()
     old = json.loads(lines[0]); old["graph"].pop("graph_version")
     open(base + ".jsonl", "w").write("\n".join([json.dumps(old)] + lines[1:]) + "\n")

@@ -93,8 +93,6 @@ def test_appended_contact_checker_equals_full_check():
 
 def test_surface_sites_triangle_test_equals_is_cycle():
     slab = fcc111("Pt", (4, 4, 3), vacuum=5)
-    nl = NeighborList(natural_cutoffs(slab), self_interaction=False, bothways=True)
-    nl.update(slab)
     g = atoms_to_graph(slab, max_bond_ratio=1.2)
     index = [a.index for a in slab if a.tag <= 2]
     from itertools import combinations

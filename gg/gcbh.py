@@ -89,7 +89,6 @@ class OptResult:
     ``status`` is one of ``"converged"``, ``"not_converged"``, ``"invalid"`` (non-finite energy,
     broken geometry, touching atoms) or ``"failed"`` (the optimizer / external job raised or
     exited abnormally). ``energy`` is ``None`` unless ``status == "converged"``.
-    Iterating yields ``(atoms, energy)`` so legacy ``atoms, en = gcbh.optimize(a)`` still works.
     """
 
     atoms: Atoms
@@ -104,10 +103,6 @@ class OptResult:
     def ok(self) -> bool:
         """True only for a converged, finite, valid relaxation."""
         return self.status == "converged" and self.energy is not None and np.isfinite(self.energy)
-
-    def __iter__(self):
-        yield self.atoms
-        yield self.energy
 
 
 #: Default run configuration (keys accepted in the GCBH input YAML; see gg.validate).
@@ -510,16 +505,11 @@ class Gcbh(Dynamics):
 
     def _load_checkpoint(self, filename: str) -> bool:
         """Restore state from ``filename``; False if the checkpoint predates initialization.
-
-        Only checkpoints written by gg 0.3 or later (versioned, with the minima archive) can be
-        restored; older ones raise ``RuntimeError``."""
+        Checkpoints of another :data:`CHECKPOINT_VERSION` raise ``RuntimeError``."""
         with open(filename, "rb") as file:
             payload = pickle.load(file)
-        if "version" not in payload or payload.get("state", {}).get("n_archive") is None:
-            raise RuntimeError(
-                f"{filename} was written by gg < 0.3 (before the minima archive); restarting such "
-                "runs is no longer supported. Start a new run, or finish this one with gg 0.5."
-            )
+        if not isinstance(payload, dict) or payload.get("version") != CHECKPOINT_VERSION:
+            raise RuntimeError(f"{filename} is not a version {CHECKPOINT_VERSION} GG checkpoint; start a new run")
         state = {k: v for k, v in payload["state"].items() if k in STATE_KEYS}
         self.atoms = payload["atoms"]
         self.atoms.calc = self.calc
@@ -1109,20 +1099,13 @@ class Gcbh(Dynamics):
         return False
 
     def _relax(self, atoms: Atoms) -> OptResult:
-        """Run ``self.optimize`` and return a validated :class:`OptResult`.
-
-        Accepts the legacy ``(atoms, energy)`` return of user subclasses (sentinel energies
-        such as +-1e6 are treated as failures).
-        """
+        """Run ``self.optimize`` (which must return an :class:`OptResult`) and validate it."""
         try:
             ret = self.optimize(atoms)
         except Exception as exc:  # pylint: disable=broad-except
             ret = OptResult(atoms, None, "failed", f"{type(exc).__name__}: {exc}")
         if not isinstance(ret, OptResult):
-            out, en = ret
-            bad = en is None or not np.isfinite(en) or abs(en) >= 1e5
-            ret = OptResult(out, None if bad else float(en), "failed" if bad else "converged",
-                            "legacy optimize() returned a sentinel/invalid energy" if bad else "")
+            raise TypeError(f"optimize() must return an OptResult, got {type(ret).__name__}")
         if ret.status == "converged" and not ret.ok:
             ret.status, ret.message = "invalid", ret.message or "non-finite energy"
         return ret
