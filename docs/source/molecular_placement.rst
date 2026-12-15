@@ -118,8 +118,30 @@ target of anchor ``k`` at a node is ``T_k = center(site) + L . cell + h_k . norm
 
 Degenerate cases are detected, not hidden: coincident anchors raise, collinear anchor triples are treated as an
 axis problem (reported in ``stats['degenerate']``), impossible requests return no placement, and geometry
-other than ``rigid`` raises ``NotImplementedError`` (flexible placement is intentionally not offered without a
-validated use case).
+other than ``rigid`` / ``flexible`` raises ``ValueError``.
+
+Flexible placement
+~~~~~~~~~~~~~~~~~~
+
+Rigid placement is the default and the only mode that preserves the template exactly. ``geometry: flexible`` is
+justified where the anchor spacing of the template and the site spacing differ by more than a rigid fit can absorb
+(formate on two top sites: 2.2 vs 2.55 A) and a tight ``max_residual`` is wanted. It is a *constrained refinement of the
+rigid pose*, not a separate search:
+
+1. the rigid pose is built as usual (axis alignment or Kabsch);
+2. if its anchor RMS is above ``flex.refine_above`` (0.02 A) the positions are minimised with L-BFGS on
+   ``E = sum_bonds (d-d0)^2 + 0.5 sum_angles (d13-d013)^2 + 0.05 sum_other (d-d0)^2 + w_a sum_anchors |x_a - T_a|^2``
+   (restraints from the template or, for moves, from the current geometry of the instance; ``w_a`` = ``flex.anchor_weight``);
+3. the result is kept only if every bond changed by at most ``flex.max_bond_strain`` (0.08, relative), every 1-3 distance
+   (bond angle) by ``flex.max_angle_strain`` (0.12) and the final anchor RMS is ``<= flex.max_residual`` (0.15 A);
+4. inward and contact checks run on the refined positions. Single-anchor placements stay rigid.
+
+Placements record ``strain: {bond, angle, refined}`` and ``method: flex``. The strain limits are hard limits and the
+refinement is bounded (200 iterations per candidate, so it multiplies the cost of every candidate that passes the
+pre-selection by that of one small optimisation). It does not sample torsions, so conformers must be given as separate
+fragments, and the energy above is a geometric restraint, not a force field: relaxation decides what is favourable.
+Tested: lower residuals than rigid, strain limits respected, acceptance of placements a rigid fit rejects at the same
+residual limit (27 formate placements on top-site pairs at 0.1 A), determinism, and moves with preserved atom ids.
 
 Operating modes and budgets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -292,7 +314,8 @@ the annulus is already exact).
 Limitations and open items
 --------------------------
 
-* Rigid fragments only; flexible placement is not implemented.
+* Flexible placement is a bounded refinement, not a conformer search (see below): it changes bond lengths and bond angles
+  within limits, never torsions or the connectivity, and it cannot make a placement chemically sensible by itself.
 * ``dfs`` sampling is biased and unquantified; ``uniform`` is only uniform over assignments.
 * Heights follow the covalent-radius bond rule, so large-radius anchors (Zn) always sit above small ones (O) and
   anchor sets that would need the opposite order are rejected as pointing into the surface (see the ZnOH test).

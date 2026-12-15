@@ -36,7 +36,7 @@ from gg.transform.fragments import Fragment, FragmentError
 from gg.transform.multianchor import (FragmentPlacer, PlacementError, SearchBudget, append_fragment)
 
 _PLACEMENT_KEYS = {"geometry", "orientation", "n_orient", "cone", "pair_tolerance", "max_residual",
-                   "sampling", "budget", "allow_inward", "pair_metric"}
+                   "sampling", "budget", "allow_inward", "pair_metric", "flex"}
 
 
 def _placer(state: _State, fragment: Fragment, arg: dict, ignore=(), exclude_keys=()) -> FragmentPlacer:

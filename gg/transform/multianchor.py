@@ -50,6 +50,7 @@ import numpy as np
 from ase import Atoms
 from ase.data import covalent_radii
 from ase.geometry import get_distances, minkowski_reduce
+from scipy.optimize import minimize
 from scipy.spatial import cKDTree
 from gg.selection import Context, ensure_ids
 from gg.transform.fragments import Fragment, FragmentError, anchor_rank
@@ -85,6 +86,7 @@ class Placement:
     method: str                      # "mono" | "axis" | "kabsch"
     pose: int = 0                    # pose index within the assignment (roll / orientation sample)
     key: tuple = ()                  # periodic- and symmetry-reduced assignment key
+    strain: Optional[dict] = None    # flexible placement: max relative bond / bond-angle (1-3) change
 
     @property
     def denticity(self) -> int:
@@ -105,6 +107,7 @@ class Placement:
                         for a, m, s, sid, sh in zip(self.anchor_atoms, self.site_members, self.site_sizes,
                                                     self.sites, self.shifts)],
             "residual_rms": float(self.residual_rms), "residual_max": float(self.residual_max),
+            "strain": None if self.strain is None else {k: float(v) for k, v in self.strain.items()},
         }
 
 
@@ -315,7 +318,12 @@ class FragmentPlacer:
         contact_error: overlap tolerance, ``d >= (1 - contact_error) (r_i + r_j)``.
         allow_inward: accept poses whose bulk points into the surface (default False).
         fixed: ``{anchor position k: (site atoms tuple, image)}`` anchors held on a given site.
-        geometry: only ``"rigid"`` is implemented.
+        geometry: ``"rigid"`` (default) or ``"flexible"``: the rigid pose is refined by minimising the anchor
+            residual against distance restraints of the template (bonds, bond angles, all other pairs); a placement
+            is kept only if every bond changes by at most ``flex['max_bond_strain']`` (relative), every bond angle's
+            1-3 distance by ``flex['max_angle_strain']`` and the final anchor RMS is ``<= flex['max_residual']``.
+        flex: options of the flexible refinement (defaults ``max_bond_strain`` 0.08, ``max_angle_strain`` 0.12,
+            ``max_residual`` 0.15 A, ``anchor_weight`` 25, ``refine_above`` 0.02 A, ``pre_cap`` 1.5 A).
         budget: :class:`SearchBudget`.
     """
 
@@ -323,13 +331,19 @@ class FragmentPlacer:
                  denticity=None, site: Optional[dict] = None, named: Optional[dict] = None,
                  ignore: Sequence[int] = (), orientation: str = "up", n_orient: int = 6, cone: float = 60.0,
                  pair_tolerance: float = 0.5, max_residual: Optional[float] = None,
-                 contact_error: float = 0.3, allow_inward: bool = False, geometry: str = "rigid",
+                 contact_error: float = 0.3, allow_inward: bool = False, geometry: str = "rigid", flex: Optional[dict] = None,
                  budget: Optional[SearchBudget] = None, max_bond_ratio: float = 1.2, max_bond: float = 0.0,
                  sampling: Optional[str] = None, cache: Optional[dict] = None,
                  exclude_keys: Sequence = (), min_extent: float = 0.0, pair_metric: str = "center"):
-        if geometry != "rigid":
-            raise NotImplementedError("only rigid placement is implemented (geometry: rigid); flexible placement "
-                                      "is deliberately not offered without a validated use case")
+        if geometry not in ("rigid", "flexible"):
+            raise ValueError("geometry must be 'rigid' or 'flexible'")
+        self.geometry = geometry
+        self.flex = {"max_bond_strain": 0.08, "max_angle_strain": 0.12, "max_residual": 0.15, "anchor_weight": 25.0,
+                     "refine_above": 0.02, "pre_cap": 1.5}
+        bad = set(flex or {}) - set(self.flex)
+        if bad:
+            raise ValueError(f"Unknown flex keys {sorted(bad)}; known: {sorted(self.flex)}")
+        self.flex.update(flex or {})
         self.fragment = Fragment.coerce(fragment)
         self.full = atoms
         self.ignore = tuple(sorted(int(i) for i in ignore))
@@ -694,11 +708,20 @@ class FragmentPlacer:
         normals = np.array([prep["sets"][k].normal[assign[k][0]] for k in range(n)])
         nbar = normals.mean(axis=0)
         nbar /= np.linalg.norm(nbar)
+        flexible = self.geometry == "flexible" and n >= 2
+        tgt_abs = self._abs_targets(prep, assign) if flexible else None
         for rot, t, rms, mx, method, pose in self._poses(prep, assign, rng):
-            if rms > max_res:
+            if rms > (self.flex["pre_cap"] if flexible else max_res):
                 st["rejected_residual"] += 1
                 continue
             new = mol_all @ rot.T + t
+            strain = None
+            if flexible:
+                new, rms, mx, strain = self._refine(new, a_idx, tgt_abs, rms, mx)
+                if strain is None:
+                    st["rejected_residual"] += 1
+                    continue
+                method = "flex" if strain["refined"] else method
             if not self.allow_inward and rest:
                 if (new[rest].mean(axis=0) - new[a_idx].mean(axis=0)) @ nbar < -0.1:
                     st["rejected_inward"] += 1
@@ -713,9 +736,57 @@ class FragmentPlacer:
             tg = self._abs_targets(prep, assign) + prep["offset"] @ self.sub.cell.array
             st["valid"] += 1
             yield Placement(new + prep["offset"] @ self.sub.cell.array, tuple(a_idx), sites, members, tuple(prep["sets"][k].size[assign[k][0]] for k in range(n)),
-                            shifts, tg, rms, mx, method, pose, key)
+                            shifts, tg, rms, mx, method, pose, key, strain)
             if first_only:
                 return
+
+    def _refine(self, pos: np.ndarray, a_idx: list, tgt: np.ndarray, rms: float, mx: float):
+        """Flexible refinement of a rigid pose (see ``geometry`` in the class docstring). Returns
+        ``(positions, rms, max, strain)``; ``strain`` is ``None`` if the strain limits or the residual limit cannot
+        be met. Poses whose residual is already below ``refine_above`` stay rigid (``strain['refined']`` False)."""
+        fx = self.flex
+        res = self.fragment.restraints()
+        if rms <= fx["refine_above"]:
+            return pos, rms, mx, {"bond": 0.0, "angle": 0.0, "refined": False}
+        (bi, bj, bd), (ai, aj, ad), (oi, oj, od) = res["bonds"], res["angles"], res["others"]
+        I = np.concatenate([bi, ai, oi])
+        J = np.concatenate([bj, aj, oj])
+        D = np.concatenate([bd, ad, od])
+        W = np.concatenate([np.full(len(bi), 1.0), np.full(len(ai), 0.5), np.full(len(oi), 0.05)])
+        w_anchor = float(fx["anchor_weight"])
+        anchors = np.asarray(a_idx)
+        n = len(pos)
+
+        def fun(x):
+            p = x.reshape(n, 3)
+            v = p[I] - p[J]
+            d = np.linalg.norm(v, axis=1)
+            d = np.maximum(d, 1e-9)
+            diff = d - D
+            e = float(np.sum(W * diff ** 2))
+            g = np.zeros((n, 3))
+            coef = (2 * W * diff / d)[:, None] * v
+            np.add.at(g, I, coef)
+            np.add.at(g, J, -coef)
+            dv = p[anchors] - tgt
+            e += w_anchor * float(np.sum(dv ** 2))
+            g[anchors] += 2 * w_anchor * dv
+            return e, g.ravel()
+
+        out = minimize(fun, pos.ravel(), jac=True, method="L-BFGS-B", options={"maxiter": 200})
+        new = out.x.reshape(n, 3)
+        dev = np.linalg.norm(new[anchors] - tgt, axis=1)
+        rms_new, mx_new = float(np.sqrt(np.mean(dev ** 2))), float(dev.max())
+
+        def strain_of(i, j, d0):
+            if len(i) == 0:
+                return 0.0
+            return float(np.max(np.abs(np.linalg.norm(new[i] - new[j], axis=1) - d0) / d0))
+        strain = {"bond": strain_of(bi, bj, bd), "angle": strain_of(ai, aj, ad), "refined": True}
+        if (rms_new > fx["max_residual"] or strain["bond"] > fx["max_bond_strain"]
+                or strain["angle"] > fx["max_angle_strain"]):
+            return new, rms_new, mx_new, None
+        return new, rms_new, mx_new, strain
 
     # ------------------------------------------------------------------ public modes
     def _begin(self):

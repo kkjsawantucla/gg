@@ -213,8 +213,10 @@ def test_impossible_placements_report_nothing():
     assert pl.enumerate() == [] and pl.sample_one(np.random.default_rng(0)) is None
     with pytest.raises(PlacementError):
         FragmentPlacer(a, "OH", denticity=5)           # no anchor set of that denticity
-    with pytest.raises(NotImplementedError):
-        FragmentPlacer(a, "OH", denticity=1, geometry="flexible")
+    with pytest.raises(ValueError):
+        FragmentPlacer(a, "OH", denticity=1, geometry="elastic")
+    with pytest.raises(ValueError):
+        FragmentPlacer(a, "OH", denticity=1, geometry="flexible", flex={"nope": 1})
 
 
 # ------------------------------------------------------------------ periodic geometry

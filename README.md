@@ -62,7 +62,7 @@ A complete, runnable version is in `examples/tutorial/`. Everything works offlin
 `Fragment` (any molecule, radical, inorganic unit or cluster with labelled atoms and one or more anchor sets) and
 `FragmentPlacer` generalise the original mono- and bidentate `Add`/`AddBi` algorithms to **N anchors on periodic
 structures**: pairwise-pruned, image-consistent compatibility search, Kabsch alignment for three or more anchors,
-lazy / exhaustive / unique / bounded-batch modes with explicit budgets. The grammar gains `add_fragment`,
+lazy / exhaustive / unique / bounded-batch modes with explicit budgets, and an optional strain-bounded flexible refinement (`geometry: flexible`). The grammar gains `add_fragment`,
 `remove_fragment`, `move_fragment` and `reanchor_fragment` (adsorption-mode changes, anchor exchange, molecular
 diffusion), `pattern: {fragment: ...}` with external-neighbour restrictions, the `bundled:fragments` rule library,
 molecular provenance in the configuration-space network (`gg.molecular_network`) and fragment-based gas deletion in

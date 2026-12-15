@@ -73,9 +73,12 @@ def test_unknown_placement_key_is_rejected():
         TransformModifier(add_rule(placement={"geometry": "rigid", "oops": 1}), seed=0).get_modified_atoms(slab())
 
 
-def test_add_fragment_flexible_not_offered():
-    with pytest.raises(NotImplementedError):
-        TransformModifier(add_rule(placement={"geometry": "flexible"}), seed=0).get_modified_atoms(slab())
+def test_add_fragment_flexible_placement_through_the_grammar():
+    a = slab()
+    m = TransformModifier(add_rule(placement={"geometry": "flexible", "flex": {"max_residual": 0.1}}), seed=0)
+    b = m.get_modified_atoms(a)
+    rec = m.last_proposal["molecular"][0]
+    assert len(b) == len(a) + 4 and rec["strain"] is not None and rec["residual_rms"] <= 0.1
 
 
 def test_movie_enumerates_all_unique_candidates():

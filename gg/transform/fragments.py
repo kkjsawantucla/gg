@@ -342,6 +342,30 @@ class Fragment:
             spec["external"] = dict(external)
         return spec
 
+    def restraints(self) -> dict:
+        """Distance restraints that define the template's internal geometry for flexible placement:
+        ``bonds`` (graph edges), ``angles`` (1-3 pairs, the bond angles), ``others`` (every remaining pair, keeps
+        torsions/shape). Each is ``(i, j, d0)`` arrays from the template distances."""
+        if getattr(self, "_restraints", None) is None:
+            d = self.atoms.get_all_distances()
+            bonds = {tuple(sorted(e)) for e in self.graph.edges}
+            angles = set()
+            for j in self.graph.nodes:
+                nb = sorted(self.graph.neighbors(j))
+                for a, b in combinations(nb, 2):
+                    if (a, b) not in bonds:
+                        angles.add((a, b))
+            others = {(i, j) for i, j in combinations(range(len(self.atoms)), 2)} - bonds - angles
+
+            def pack(pairs):
+                pairs = sorted(pairs)
+                if not pairs:
+                    return np.zeros(0, int), np.zeros(0, int), np.zeros(0)
+                i, j = np.array(pairs).T
+                return i, j, d[i, j]
+            self._restraints = {"bonds": pack(bonds), "angles": pack(angles), "others": pack(others)}
+        return self._restraints
+
     def to_spec(self) -> dict:
         """Plain (JSON/YAML-serialisable) definition that :meth:`coerce` turns back into this fragment; this is what
         enters rule hashes when a fragment object is passed to a rule."""
