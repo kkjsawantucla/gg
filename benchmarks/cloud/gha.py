@@ -23,7 +23,9 @@ MODELS = ("mace-mp-0-small", "mace-omat-0-small", "mace-mh-1")
 HEADS = ("none", "oc20_usemppbe", "omat_pbe", "mp_pbe_refit_add", "matpes_r2scan", "omol", "spice_wB97M")
 GPUS = ("L4", "T4", "A10G")
 DTYPES = ("float32", "float64")
-CANCEL_ACTIONS = ("inspect", "reconcile", "cancel", "release-ambiguous", "record-billing")
+CANCEL_ACTIONS = ("inspect", "reconcile", "cancel", "release-ambiguous", "record-billing", "resources", "initialize",
+                  "restore-ledger", "acknowledge-results-loss")
+CONFIRM_WORDS = {"release-ambiguous": "RELEASE", "restore-ledger": "RESTORE", "acknowledge-results-loss": "ACKNOWLEDGE"}
 RE_USD = re.compile(r"^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$")      # 0 .. 99.99, at most two decimals
 RE_INT = re.compile(r"^[1-9][0-9]{0,4}$")
 RE_RUN = re.compile(r"^[1-9][0-9]{0,19}$")
@@ -102,9 +104,9 @@ def validate(kind: str) -> dict:
         out["campaign"] = _choice("campaign", CAMPAIGNS)
         out["action"] = _choice("action", CANCEL_ACTIONS)
         out["attempt"] = _regex("attempt", RE_ATTEMPT, required=False)
-        if out["action"] == "release-ambiguous":
-            if _get("confirm") != "RELEASE":
-                raise InputError("type RELEASE to release ambiguous reservations without observed invocations")
+        word = CONFIRM_WORDS.get(out["action"])
+        if word and _get("confirm", required=False) != word:
+            raise InputError(f"type {word} in the confirmation field for action {out['action']}")
         if out["action"] == "record-billing":
             out["usd"] = _regex("usd", re.compile(r"^[0-9]{1,3}(\.[0-9]{1,4})?$"))
             out["period"] = _regex("period", RE_PERIOD)
@@ -159,6 +161,59 @@ def source_run(run_id: str, workflow: str, sha: str, repo: str, token: str, api=
     return {"run_id": run_id, "head_sha": run.get("head_sha"), "actor": (run.get("actor") or {}).get("login")}
 
 
+EVIDENCE_PREFIXES = {"bench-execute-": "bench-execute.yml", "bench-ledger-": "bench-cancel.yml",
+                     "bench-results-": "bench-retrieve.yml"}
+
+
+def ledger_evidence(repo: str, token: str, campaign: str, out_dir: str, api=None, download=None, limit: int = 30,
+                    verify_run=None) -> dict:
+    """Largest expenditure ledger found in this repository's recent workflow artifacts (GitHub-side evidence that a
+    campaign has begun, independent of Modal storage). Only artifacts of successful-or-failed ``workflow_dispatch``
+    runs of the benchmark workflows on ``main`` in this repository are read; files are parsed as JSON only."""
+    import io  # pylint: disable=import-outside-toplevel
+    import zipfile  # pylint: disable=import-outside-toplevel
+    if api is None or download is None:
+        def _req(url, raw=False):
+            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}",
+                                                       "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(req, timeout=60) as r:  # nosec: fixed GitHub API host
+                return r.read() if raw else json.load(r)
+        api = api or _req
+        download = download or (lambda url: _req(url, raw=True))
+    if verify_run is None:
+        def verify_run(run_id, wf):
+            run = api(f"https://api.github.com/repos/{repo}/actions/runs/{run_id}")
+            return (run.get("path") == f".github/workflows/{wf}" and run.get("event") == "workflow_dispatch"
+                    and run.get("head_branch") == "main"
+                    and (run.get("head_repository") or {}).get("full_name") == repo)
+    arts = api(f"https://api.github.com/repos/{repo}/actions/artifacts?per_page=100").get("artifacts", [])
+    best = {"events": [], "artifact": None}
+    n_checked = 0
+    for a in sorted(arts, key=lambda x: x.get("created_at", ""), reverse=True):
+        wf = next((w for p, w in EVIDENCE_PREFIXES.items() if a.get("name", "").startswith(p)), None)
+        if wf is None or a.get("expired") or n_checked >= limit:
+            continue
+        run_id = (a.get("workflow_run") or {}).get("id")
+        if not run_id or not verify_run(run_id, wf):
+            continue  # e.g. an artifact uploaded by a fork pull-request run: ignored
+        n_checked += 1
+        with zipfile.ZipFile(io.BytesIO(download(a["archive_download_url"]))) as z:
+            for name in z.namelist():
+                if not name.endswith("ledger_events.json"):
+                    continue
+                try:
+                    ev = json.loads(z.read(name))
+                except ValueError:
+                    continue
+                camp = next((e.get("campaign") for e in ev if isinstance(e, dict) and e.get("type") == "campaign"), None)
+                if camp == campaign and len(ev) > len(best["events"]):
+                    best = {"events": ev, "artifact": a["name"]}
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "ledger_events.json"), "w", encoding="utf-8") as f:
+        json.dump(best["events"], f)
+    return {"prior_events": len(best["events"]), "artifact": best["artifact"], "checked": n_checked}
+
+
 SECRET_PATTERNS = [re.compile(p) for p in (r"\bak-[A-Za-z0-9]{16,}", r"\bas-[A-Za-z0-9]{16,}", r"ghp_[A-Za-z0-9]{20,}",
                                            r"github_pat_[A-Za-z0-9_]{20,}", r"MODAL_TOKEN_(ID|SECRET)\s*[=:]\s*\S",
                                            r"(?i)authorization:\s*(bearer|token)\s+\S")]
@@ -201,6 +256,15 @@ def main(argv=None):
             info = source_run(args["--run-id"], args["--workflow"], sha,
                               os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"])
             print(f"source run verified: {info['run_id']} at {info['head_sha']} by {info['actor']}")
+        elif argv[:1] == ["ledger-evidence"]:
+            args = dict(zip(argv[1::2], argv[2::2]))
+            if args.get("--campaign") not in CAMPAIGNS:
+                raise InputError("bad campaign")
+            info = ledger_evidence(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"], args["--campaign"],
+                                   args["--out"])
+            print(f"GitHub-side ledger evidence: {info['prior_events']} events (artifact {info['artifact']}, "
+                  f"{info['checked']} trusted artifacts checked)")
+            write_outputs({"prior_events": info["prior_events"]})
         elif argv[:1] == ["scan"]:
             hits = scan(argv[1:])
             for p, why in hits:

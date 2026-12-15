@@ -30,23 +30,26 @@ if REPO not in sys.path:
 
 from benchmarks.cloud import manifest as M  # noqa: E402
 from benchmarks.cloud.budget import BudgetError, Ledger, Limits, LedgerUnavailable  # noqa: E402
+from benchmarks.cloud import resources as R  # noqa: E402
 from benchmarks.cloud.ledger_store import FileStore, ModalDictStore  # noqa: E402
 from benchmarks.cloud.worker import (APP_NAME, GPU_FUNCTIONS, VOL_RESULTS, WORKER_RETRIES,  # noqa: E402
                                      WORKER_TIMEOUT_S)
 from benchmarks.mlip.run import load_campaign  # noqa: E402
 
 MODAL_ENV = "gg-research"
-LEDGER_DICT = "gg-mlip-bench-ledger-{campaign}"
+LEDGER_DICT = R.LEDGER_DICT
 
 
 # ------------------------------------------------------------------ backends
 class ModalBackend:
     """Thin adapter over the Modal SDK. Only this app's functions, volume and ledger Dict are touched."""
 
-    def __init__(self, environment: str = MODAL_ENV):
+    def __init__(self, environment: str = MODAL_ENV, resources=None):
+        R.check_environment(environment)  # environment isolation: only gg-research
         import modal  # pylint: disable=import-outside-toplevel
         self.modal, self.env = modal, environment
-        self.vol = modal.Volume.from_name(VOL_RESULTS, environment_name=environment)
+        self.res = resources or R.ModalResources(environment)
+        self.vol = modal.Volume.from_name(VOL_RESULTS, environment_name=environment)  # lazy; never creates
 
     def spawn(self, gpu: str, payload: dict) -> str:
         fn = self.modal.Function.from_name(APP_NAME, GPU_FUNCTIONS[gpu], environment_name=self.env)
@@ -101,20 +104,19 @@ class ModalBackend:
         return True
 
     def snapshot_count(self, campaign: str) -> int:
-        try:
-            return int(json.loads(self._read(f"/ledger-snapshots/{campaign}.json")).get("n_events", 0))
-        except Exception:  # pylint: disable=broad-except
-            return 0
+        """Events in the newest snapshot; 0 only if no snapshot file exists. Any other error propagates (a missing
+        Volume or a permission problem must not be mistaken for 'no history')."""
+        data = self.res.read_file(VOL_RESULTS, R.snapshot_path(campaign))
+        return int(json.loads(data).get("n_events", 0)) if data else 0
 
     def write_snapshot(self, campaign: str, events: list):
-        import io  # pylint: disable=import-outside-toplevel
         if len(events) < self.snapshot_count(campaign):
             return  # never replace a longer snapshot with a shorter one
         data = json.dumps({"n_events": len(events), "events": events, "t": time.time()}).encode()
-        with self.vol.batch_upload(force=True) as up:
-            up.put_file(io.BytesIO(data), f"/ledger-snapshots/{campaign}.json")
+        self.res.write_file(VOL_RESULTS, R.snapshot_path(campaign), data)
 
     def ledger_store(self, campaign: str):
+        R.require_ready(self.res, campaign)  # read-only gate: never creates or re-creates anything
         return ModalDictStore(LEDGER_DICT.format(campaign=campaign), self.env, self.snapshot_count(campaign))
 
 
@@ -305,6 +307,47 @@ def _backend(args):
     return ModalBackend(args.modal_env)
 
 
+RESOURCE_COMMANDS = ("resources", "init", "restore-ledger", "acknowledge-results-loss")
+
+
+def _resources(args):
+    """Resource API for the resource commands (patched in tests)."""
+    return R.ModalResources(args.modal_env)
+
+
+def md_resources(st: dict) -> str:
+    rows = "\n".join(f"| {r['kind']} | `{r['name']}` | {r['role']} | "
+                     f"{'yes' if st[{VOL_RESULTS: 'results_volume', R.VOL_MODELS: 'models_volume'}.get(r['name'], 'ledger_dict')] else 'no'} |"
+                     for r in R.inventory(st["campaign"]))
+    return (f"### Modal resources: campaign `{st['campaign']}`\n\n**state: `{st['state']}`** ({st['reason']})"
+            + (f"; created: {st['created']}" if st.get("created") else "") +
+            f"\n\n| kind | name | role | present |\n|---|---|---|---|\n{rows}\n\nledger events: {st['ledger_events']}, "
+            f"snapshot events: {st['snapshot_events']}, init id: "
+            f"`{(st.get('ledger_meta') or {}).get('init_id')}` / marker `{(st.get('marker') or {}).get('init_id')}`\n")
+
+
+def resource_command(a, campaign: str) -> int:
+    api = _resources(a)
+    evidence = []
+    if a.github_evidence:
+        with open(a.github_evidence, encoding="utf-8") as f:
+            evidence = json.load(f)
+    prior = len(evidence)
+    if a.command == "resources":
+        st = R.assess(api, campaign, prior)
+    elif a.command == "init":
+        st = R.initialize(api, campaign, a.actor, prior_events=prior)
+    elif a.command == "restore-ledger":
+        st = R.restore_ledger(api, campaign, a.actor, evidence)
+    else:
+        st = R.initialize(api, campaign, a.actor, acknowledge_results_loss=True, prior_events=prior)
+    _emit(a, md_resources(st))
+    os.makedirs(a.out, exist_ok=True)
+    with open(os.path.join(a.out, f"resources_{a.command}.json"), "w", encoding="utf-8") as f:
+        json.dump(st, f, indent=1, default=str)
+    return 0 if st["state"] == "ready" or a.command == "resources" else 5
+
+
 def _ledger(args, backend, campaign):
     if args.local_ledger:
         return Ledger(FileStore(args.local_ledger))
@@ -323,8 +366,9 @@ def _emit(args, text):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["plan", "verify", "preflight", "execute", "reconcile", "retrieve", "cancel",
-                                        "billing", "ledger"])
+    ap.add_argument("command", choices=["plan", "verify", "resources", "init", "restore-ledger",
+                                        "acknowledge-results-loss", "preflight", "execute", "reconcile", "retrieve",
+                                        "cancel", "billing", "ledger"])
     ap.add_argument("--campaign", default="pilot")
     ap.add_argument("--stage", default="calibration")
     ap.add_argument("--model", default="")
@@ -347,6 +391,8 @@ def main(argv=None):
     ap.add_argument("--usd", type=float, default=None)
     ap.add_argument("--period", default="")
     ap.add_argument("--modal-env", default=MODAL_ENV)
+    ap.add_argument("--github-evidence", default=None,
+                    help="ledger_events.json recovered from trusted GitHub artifacts (gha.py ledger-evidence)")
     ap.add_argument("--local-ledger", default=None, help="file ledger directory (offline use only)")
     ap.add_argument("--summary", default=os.environ.get("GITHUB_STEP_SUMMARY"))
     a = ap.parse_args(argv)
@@ -377,6 +423,8 @@ def main(argv=None):
             _emit(a, f"manifest verified: `{man['plan_hash']}`")
             return 0
         campaign = man["campaign"] if man else a.campaign
+        if a.command in RESOURCE_COMMANDS:
+            return resource_command(a, campaign)
         backend = _backend(a)
         ledger = _ledger(a, backend, campaign)
         if a.command == "execute":
@@ -431,6 +479,9 @@ def main(argv=None):
         with open(os.path.join(a.out, "ledger_events.json"), "w", encoding="utf-8") as f:
             json.dump(ledger.store.read(), f, indent=1)
         return code
+    except R.ResourceError as exc:
+        _emit(a, f"**REFUSED** (Modal resources): {exc}")
+        return 5
     except (M.PlanError, BudgetError, ValueError) as exc:
         _emit(a, f"**REFUSED** ({type(exc).__name__}): {exc}")
         return 2
