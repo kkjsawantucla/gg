@@ -286,7 +286,12 @@ class Translate(ParentModifier):
 class Remove(
     ParentModifier,
 ):
-    """Modifier that randomly removes an atom or molecule"""
+    """Modifier that randomly removes an atom or molecule.
+
+    .. note:: Legacy reference implementation. ``Gcbh`` gas deletion no longer uses it; new code should use
+       ``pattern: {fragment: ...}`` with ``remove_fragment`` (explicit overlap handling, external-neighbour
+       restrictions, protected atoms).
+    """
 
     def __init__(
         self,

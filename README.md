@@ -57,6 +57,19 @@ gg status && gg export -o minima.extxyz --lowest 10 && gg report -o report.html
 ~~~
 A complete, runnable version is in `examples/tutorial/`. Everything works offline.
 
+## What is new in 0.9: multi-anchor molecular fragments
+
+`Fragment` (any molecule, radical, inorganic unit or cluster with labelled atoms and one or more anchor sets) and
+`FragmentPlacer` generalise the original mono- and bidentate `Add`/`AddBi` algorithms to **N anchors on periodic
+structures**: pairwise-pruned, image-consistent compatibility search, Kabsch alignment for three or more anchors,
+lazy / exhaustive / unique / bounded-batch modes with explicit budgets. The grammar gains `add_fragment`,
+`remove_fragment`, `move_fragment` and `reanchor_fragment` (adsorption-mode changes, anchor exchange, molecular
+diffusion), `pattern: {fragment: ...}` with external-neighbour restrictions, the `bundled:fragments` rule library,
+molecular provenance in the configuration-space network (`gg.molecular_network`) and fragment-based gas deletion in
+`Gcbh`. See `docs/source/molecular_placement.rst`, `examples/molecular/` and `benchmarks/molecular_placement.py`.
+Legacy `Add`/`AddBi`/`Remove` are still importable as validation references; the audit found defects in them
+(oblique-cell minimum image, spurious hollow sites, bridge reference point) that are documented there.
+
 ## What is new in 0.8: periodic graph grammar and configuration-space networks
 
 * **One connectivity policy** (`gg.graph.ConnectivityPolicy`) for selections, sites, patterns, validation,

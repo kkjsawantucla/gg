@@ -19,7 +19,12 @@ from gg.data import adsorbates
 
 
 class Add(ParentModifier):
-    """Modifier that adds an monodentate adsorbate"""
+    """Modifier that adds an monodentate adsorbate.
+
+    .. note:: Legacy reference implementation (kept for validation, see ``docs/source/molecular_placement.rst``).
+       New code should use the ``add_fragment`` action / :class:`gg.transform.FragmentPlacer`, which covers mono-,
+       bi- and N-dentate adsorption and fixes the oblique-cell and small-cell defects documented there.
+    """
 
     @staticmethod
     def _unique_symbols(symbols: list) -> list:
@@ -258,7 +263,7 @@ class Add(ParentModifier):
 
 
 class AddBi(Add):
-    """Modifier that adds an adsorbate at certain specific sites"""
+    """Modifier that adds a bidentate adsorbate at site pairs (legacy reference, see :class:`Add`)."""
 
     def __init__(
         self,

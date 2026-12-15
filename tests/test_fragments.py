@@ -154,17 +154,20 @@ def test_bidentate_covers_legacy_candidate_set_and_extras_are_true_periodic_imag
     new = pl.enumerate(unique=True)
     new_pairs = {frozenset(frozenset(m) for m in p.site_members) for p in new}
     assert legacy_pairs <= new_pairs                       # no legacy candidate is lost
-    # every additional pair satisfies the window with a TRUE minimum-image distance (ASE MIC), i.e. the legacy
-    # fractional-rounding "minimum image" misses it in the oblique hexagonal cell
+    # every additional pair satisfies the window with the TRUE minimum-image distance of the legacy reference
+    # points, while the legacy fractional-rounding "minimum image" puts it outside (oblique hexagonal cell)
+    from ase.geometry import find_mic
+    from gg.utils_add import generate_surf_sites, minimum_image_distance
+    sites = generate_surf_sites(a, g, idx, [1, 2])
     d_mol = ads.get_distance(0, 3)
-    for extra in new_pairs - legacy_pairs:
-        m1, m2 = [sorted(x) for x in extra]
-        c1 = np.mean([a.positions[i] for i in m1], axis=0)  # members are mutually adjacent here
-        c2 = np.mean([a.positions[i] for i in m2], axis=0)
-        v = np.array([c2 - c1])
-        from ase.geometry import find_mic
-        dmic = np.linalg.norm(find_mic(v, a.cell, a.pbc)[0][0])
-        assert abs(dmic - d_mol) <= 0.5 * d_mol + 0.5      # within the window up to centre unwrapping tolerance
+    extras = new_pairs - legacy_pairs
+    assert len(extras) == 78
+    for extra in extras:
+        m1, m2 = [[s for s in sites if set(s) == set(m)][0] for m in extra]
+        r1, r2 = get_ref_pos_index(m1, a, g), get_ref_pos_index(m2, a, g)
+        true = np.linalg.norm(find_mic(np.array([r2 - r1]), a.cell, a.pbc)[0][0])
+        assert abs(true - d_mol) <= 0.5 * d_mol + 1e-9
+        assert abs(minimum_image_distance(r1, r2, a.cell[:]) - d_mol) > 0.5 * d_mol
     # fully deterministic
     assert [p.key for p in new] == [p.key for p in FragmentPlacer(
         a, f, denticity=2, site={"coordination": [1, 2], "surface": {"element": "Cu", "depth": 1}}).enumerate(unique=True)]

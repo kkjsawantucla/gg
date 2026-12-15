@@ -1,3 +1,16 @@
+Migration notes (0.9)
+=====================
+
+* New: ``gg.transform.fragments`` / ``multianchor`` / ``molecular``, ``gg.molecular_network``, ``bundled:fragments``
+  (see :doc:`molecular_placement`). Rule hashes of existing rules are unchanged; the bundled ``desorption`` rule is
+  version 1.1 (it now enforces the documented "no bond to the same element" restriction).
+* ``Gcbh.add_delete_gas`` no longer builds ``Remove`` modifiers: ``Gcbh.remove_gas_inst`` holds
+  ``{fragment, external, max_bond}`` entries and deletion goes through fragment matching. Overlapping matches are not
+  merged any more (a disjoint subset is deleted and the rest logged); previously their union was deleted.
+* ``Rule.apply_traced`` change records have a ``molecular`` list; grammar events carry ``molecular``.
+* Not yet retired: ``Add``, ``AddBi``, ``Remove`` (kept as legacy references and for their tests),
+  ``Replace``, ``Swap``, ``Rattle``, ``Translate``, ``ClusterTranslate``, ``ClusterRotate``, ``ModifierAdder``.
+
 Migration notes (0.8)
 =====================
 

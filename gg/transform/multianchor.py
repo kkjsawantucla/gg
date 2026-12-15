@@ -455,8 +455,40 @@ class FragmentPlacer:
                 sizes[k] = 0
         # root: fixed anchors first, else smallest domain (all anchors are mutually constrained)
         order = sorted(range(n), key=lambda k: (sizes[k], k))
-        return {"fixed": fixed, "offset": offset, "feasible": feasible and len(located) == len(self.fixed_atoms), "variant": variant, "n": n, "a_idx": a_idx, "d": d, "lo": lo, "hi": hi, "sets": sets,
+        return {"perms": self._symmetry_perms(variant) if not self.fixed_atoms else [],
+                "fixed": fixed, "offset": offset, "feasible": feasible and len(located) == len(self.fixed_atoms), "variant": variant, "n": n, "a_idx": a_idx, "d": d, "lo": lo, "hi": hi, "sets": sets,
                 "domains": domains, "targets": targets, "clouds": clouds, "order": order, "tgt_arrays": targets}
+
+    def _symmetry_perms(self, variant: Sequence[AnchorRequest]) -> list:
+        """Permutations of the anchor positions induced by (geometric) fragment automorphisms that map the
+        anchor set onto itself and keep every anchor's site request: assignments related by them are the
+        same placement problem, so only the canonical representative is generated."""
+        a_idx = [r.atom for r in variant]
+        out = []
+        for m in self.fragment.automorphisms:
+            image = [m[a] for a in a_idx]
+            if set(image) != set(a_idx) or image == a_idx:
+                continue
+            perm = [a_idx.index(i) for i in image]
+            if all(variant[k].coordination == variant[perm[k]].coordination and
+                   variant[k].surface == variant[perm[k]].surface and variant[k].height == variant[perm[k]].height
+                   and variant[k].scale == variant[perm[k]].scale for k in range(len(variant))):
+                out.append(perm)
+        return out
+
+    @staticmethod
+    def _canonical(prep: dict, assign: tuple) -> bool:
+        """True if ``assign`` is the lexicographically smallest of its symmetry-related assignments."""
+        perms = prep["perms"]
+        if not perms:
+            return True
+
+        def raw(order):
+            ref = prep["clouds"][order[0]].shifts[assign[order[0]][1]]
+            return tuple((prep["sets"][k].sig[assign[k][0]],
+                          tuple(int(x - y) for x, y in zip(prep["clouds"][k].shifts[assign[k][1]], ref))) for k in order)
+        ident = raw(list(range(prep["n"])))
+        return all(ident <= raw(p) for p in perms)
 
     def _assignments(self, prep: dict, rng: Optional[np.random.Generator]) -> Iterator[tuple]:
         """Yield complete assignments as tuples of ``(site, shift_index)`` per anchor position."""
@@ -486,7 +518,9 @@ class FragmentPlacer:
 
         def recurse(level: int, chosen: dict, pos: dict):
             if level == n:
-                yield tuple(chosen[k] for k in range(n))
+                full = tuple(chosen[k] for k in range(n))
+                if self._canonical(prep, full):
+                    yield full
                 return
             k = order[level]
             anchor_root = order[0]
