@@ -1,15 +1,13 @@
 """Modal resource initialization: fresh, repeated, partial, concurrent initialization, accidental deletion,
 permissions, environment isolation and GitHub-side evidence (offline; Modal replaced by MemoryResources)."""
-import io
 import json
 import os
 import threading
-import zipfile
 
 import pytest
 
-from benchmarks.cloud import orchestrate as O
 from benchmarks.cloud import resources as R
+from benchmarks.cloud.budget import chain_digest, checkpoint
 from benchmarks.cloud.worker import VOL_MODELS, VOL_RESULTS
 
 CAMP = "pilot"
@@ -22,7 +20,7 @@ def begin_campaign(api, n=3):
     events = [{"seq": i, "type": "campaign" if i == 0 else "reserve", "campaign": CAMP} for i in range(n)]
     for e in events:
         api.dict_put_if_absent(LEDGER, f"ev:{e['seq']:09d}", e)
-    api.write_file(VOL_RESULTS, R.snapshot_path(CAMP), json.dumps({"n_events": n, "events": events}).encode())
+    R.write_snapshot(api, CAMP, events)
     return events
 
 
@@ -39,7 +37,7 @@ def test_fresh_environment_initializes_everything_and_preflight_gate():
     api = R.MemoryResources()
     st = R.assess(api, CAMP)
     assert st["state"] == "fresh"
-    with pytest.raises(R.ResourceError, match="initialization"):
+    with pytest.raises(R.ResourceError, match="initializ"):
         R.require_ready(api, CAMP)                  # preflight never creates; it says what to do
     out = R.initialize(api, CAMP, "tester")
     assert out["state"] == "ready" and set(out["created"]) == {VOL_RESULTS, VOL_MODELS, LEDGER}
@@ -174,9 +172,9 @@ def test_total_modal_loss_detected_from_github_evidence_and_restored():
     for kind, name in (("dict", LEDGER), ("volume", VOL_RESULTS), ("volume", VOL_MODELS)):
         api.delete(kind, name)
     assert R.assess(api, CAMP)["state"] == "fresh"               # Modal alone cannot tell (documented)
-    assert R.assess(api, CAMP, prior_events=5)["state"] == "ledger_lost"
+    assert R.assess(api, CAMP, evidence=checkpoint(events))["state"] == "ledger_lost"
     with pytest.raises(R.ResourceError):
-        R.initialize(api, CAMP, prior_events=5)
+        R.initialize(api, CAMP, evidence=checkpoint(events))
     assert not api.exists("dict", LEDGER)
     out = R.restore_ledger(api, CAMP, "op", artifact_events=events)
     assert out["state"] == "ready" and out["ledger_events"] == 5
@@ -211,40 +209,45 @@ def test_no_implicit_creation_left_in_access_paths():
         assert not any("create_if_missing=True" in ln for ln in code), fn
 
 
-def test_cli_resource_commands(tmp_path, monkeypatch, capsys):
+def test_legacy_count_only_snapshot_is_still_honoured_and_upgraded():
     api = R.MemoryResources()
-    monkeypatch.setattr(O, "_resources", lambda args: api)
-    base = ["--campaign", CAMP, "--out", str(tmp_path), "--summary", ""]
-    assert O.main(["resources"] + base) == 0 and "state: `fresh`" in capsys.readouterr().out
-    assert O.main(["init"] + base) == 0 and "state: `ready`" in capsys.readouterr().out
-    assert O.main(["init"] + base) == 0                          # idempotent
-    begin_campaign(api, 2)
+    events = begin_campaign(api, 3)
+    api.write_file(VOL_RESULTS, R.snapshot_path(CAMP), json.dumps({"n_events": 3, "events": events}).encode())
+    assert R.assess(api, CAMP)["state"] == "ready"              # written before digests existed
+    events.append({"seq": 3, "type": "reserve"})
+    api.dict_put_if_absent(LEDGER, "ev:000000003", events[3])
+    R.write_snapshot(api, CAMP, events)
+    assert R.snapshot_checkpoint(api, CAMP) == checkpoint(events)
+
+
+def test_divergent_history_is_detected_by_digest_not_length():
+    api = R.MemoryResources()
+    events = begin_campaign(api, 3)
+    forged = [dict(e) for e in events] + [{"seq": 3, "type": "reserve"}]
+    forged[1]["campaign"] = "rewritten"                        # longer, but not an extension
+    st = R.assess(api, CAMP, evidence=checkpoint(forged))
+    assert st["state"] == "ledger_lost"                         # shorter than the evidence: refuse
+    for i in range(3, 5):
+        api.dict_put_if_absent(LEDGER, f"ev:{i:09d}", {"seq": i, "type": "reserve"})
+    assert R.assess(api, CAMP, evidence=checkpoint(forged))["state"] == "divergent"
+    with pytest.raises(R.ResourceError, match="divergent"):
+        R.initialize(api, CAMP, evidence=checkpoint(forged))
+    with api.lock:                                              # the snapshot itself disagrees with the Dict
+        api.objs[("dict", LEDGER)]["ev:000000000"] = {"seq": 0, "type": "campaign", "campaign": "x"}
+    assert R.assess(api, CAMP)["state"] == "divergent"
+    with pytest.raises(R.ResourceError, match="does not extend"):
+        R.write_snapshot(api, CAMP, api.dict_events(LEDGER)[:2])
+
+
+def test_restore_refuses_divergent_snapshot_and_evidence():
+    api = R.MemoryResources()
+    events = begin_campaign(api, 3)
     api.delete("dict", LEDGER)
-    assert O.main(["init"] + base) == 5 and "refusing to re-create" in capsys.readouterr().out
-    assert O.main(["restore-ledger"] + base) == 0 and "state: `ready`" in capsys.readouterr().out
-    ev = tmp_path / "ev.json"
-    ev.write_text(json.dumps([{"seq": i, "type": "x"} for i in range(9)]))   # GitHub evidence beyond the ledger
-    assert O.main(["init", "--github-evidence", str(ev)] + base) == 5
-
-
-def _zip(files):
-    b = io.BytesIO()
-    with zipfile.ZipFile(b, "w") as z:
-        for n, d in files.items():
-            z.writestr(n, d)
-    return b.getvalue()
-
-
-def test_github_ledger_evidence_ignores_untrusted_artifacts(tmp_path):
-    from benchmarks.cloud import gha
-    good = [{"seq": 0, "type": "campaign", "campaign": CAMP}, {"seq": 1, "type": "reserve"}]
-    forged = [{"seq": i, "type": "campaign" if i == 0 else "x", "campaign": CAMP} for i in range(50)]
-    arts = {"artifacts": [
-        {"name": "bench-ledger-1", "workflow_run": {"id": 1}, "archive_download_url": "u1", "created_at": "1"},
-        {"name": "bench-ledger-2", "workflow_run": {"id": 2}, "archive_download_url": "u2", "created_at": "2"},
-        {"name": "other", "workflow_run": {"id": 1}, "archive_download_url": "u3", "created_at": "3"}]}
-    blobs = {"u1": _zip({"ledger_events.json": json.dumps(good)}), "u2": _zip({"ledger_events.json": json.dumps(forged)})}
-    info = gha.ledger_evidence("o/r", "t", CAMP, str(tmp_path), api=lambda url: arts, download=blobs.__getitem__,
-                               verify_run=lambda run_id, wf: run_id == 1)   # run 2: e.g. a fork PR run
-    assert info["prior_events"] == 2 and info["artifact"] == "bench-ledger-1"
-    assert json.load(open(tmp_path / "ledger_events.json")) == good
+    other = [dict(e) for e in events] + [{"seq": 3, "type": "x"}]
+    other[2]["campaign"] = "y"
+    with pytest.raises(R.ResourceError, match="divergent"):
+        R.restore_ledger(api, CAMP, "op", artifact_events=other)
+    longer = events + [{"seq": 3, "type": "x"}]                 # consistent and longer: used
+    out = R.restore_ledger(api, CAMP, "op", artifact_events=longer)
+    assert out["state"] == "ready" and out["ledger_events"] == 4
+    assert chain_digest(api.dict_events(LEDGER)) == chain_digest(longer)

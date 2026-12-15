@@ -33,6 +33,8 @@ is the hard backstop; ``verified`` billing is authoritative.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import time
 import uuid
@@ -51,6 +53,50 @@ class BudgetError(RuntimeError):
 
 class LedgerUnavailable(BudgetError):
     """The durable ledger could not be read or written: nothing may be admitted (fail closed)."""
+
+
+# ------------------------------------------------------------------ history integrity
+GENESIS = "0" * 64
+
+
+def chain_digest(events, n: int | None = None) -> str:
+    """Hash chain over the first ``n`` events (all by default): ``h_i = sha256(h_{i-1} || canonical(e_i))``.
+
+    Computed from event content, so ledgers written before the chain existed are covered too. Two histories agree up
+    to length ``n`` exactly when their digests at ``n`` are equal; comparing digests, not lengths, detects a
+    divergent history that happens to be as long as (or longer than) the true one."""
+    h = GENESIS
+    for e in events[: len(events) if n is None else n]:
+        h = hashlib.sha256((h + json.dumps(e, sort_keys=True, separators=(",", ":"))).encode()).hexdigest()
+    return h
+
+
+def validate_events(events) -> None:
+    """Raise ``ValueError`` unless ``events`` is a well-formed contiguous log of one campaign."""
+    if not isinstance(events, list):
+        raise ValueError("ledger history is not a list")
+    camp = None
+    for i, e in enumerate(events):
+        if not isinstance(e, dict) or e.get("seq") != i or not isinstance(e.get("type"), str):
+            raise ValueError(f"ledger history malformed at event {i}")
+        if e["type"] == "campaign":
+            if camp is not None and e.get("campaign") != camp:
+                raise ValueError("ledger history mixes campaigns")
+            camp = e.get("campaign")
+
+
+def checkpoint(events) -> dict:
+    """Compact, verifiable summary of a history (stored with every snapshot and evidence artifact)."""
+    return {"n_events": len(events), "digest": chain_digest(events)}
+
+
+def extends(events, cp: dict | None) -> bool:
+    """True when ``events`` contains the history summarised by checkpoint ``cp`` as a prefix."""
+    if not cp or not cp.get("n_events"):
+        return True
+    if len(events) < cp["n_events"]:
+        return False
+    return cp.get("digest") is None or chain_digest(events, cp["n_events"]) == cp["digest"]
 
 
 def _finite_nonneg(name, v, integer=False, positive=False):
@@ -135,9 +181,10 @@ class Ledger:
             ev = self.store.read()
         except Exception as exc:  # pylint: disable=broad-except
             raise LedgerUnavailable(f"ledger unreadable: {type(exc).__name__}: {exc}") from exc
-        for i, e in enumerate(ev):
-            if e.get("seq") != i:
-                raise LedgerUnavailable(f"ledger corrupt: event {i} has seq {e.get('seq')}")
+        try:
+            validate_events(ev)
+        except ValueError as exc:
+            raise LedgerUnavailable(f"ledger corrupt: {exc}") from exc
         return ev
 
     def _append(self, etype: str, check=None, **fields) -> dict:
@@ -162,15 +209,20 @@ class Ledger:
 
     # ---------------------------------------------------------- campaign
     def init_campaign(self, campaign: str, cap_usd: float, limits: Limits, actor: str = "") -> None:
-        """Create the campaign with a cumulative cap (idempotent for identical values; never lowers history)."""
+        """Create the campaign with a cumulative cap. Idempotent. Once the campaign exists its cap is changed only by
+        an explicit :meth:`set_cap` (an operator may have lowered it): re-initialization never resets it, and only
+        updates the operational limits when they changed."""
         _finite_nonneg("cap_usd", cap_usd)
 
         def check(st):
             if st["campaign"] is not None and st["campaign"] != campaign:
                 raise BudgetError(f"ledger belongs to campaign {st['campaign']!r}, not {campaign!r}")
         st = self.state()
-        if st["campaign"] == campaign and st["cap_usd"] == cap_usd and st["limits"] == asdict(limits):
-            return
+        if st["campaign"] is not None:
+            check(st)
+            if st["limits"] == asdict(limits):
+                return
+            cap_usd = st["cap_usd"]  # keep the recorded cap
         self._append("campaign", check, campaign=campaign, cap_usd=float(cap_usd), limits=asdict(limits), actor=actor)
 
     # ---------------------------------------------------------- admission
@@ -270,8 +322,8 @@ class Ledger:
         st = self.state()
         return {k: a for k, a in st["attempts"].items() if a["state"] in ACTIVE}
 
-    def summary(self) -> dict:
-        return summarize(self.state())
+    def summary(self, run_id: str | None = None) -> dict:
+        return summarize(self.state(), run_id)
 
 
 def _invocation_usd(a: dict, lim: Limits) -> tuple:
@@ -342,7 +394,8 @@ def replay(events: list) -> dict:
     return st
 
 
-def summarize(st) -> dict:
+def summarize(st, run_id: str | None = None) -> dict:
+    """Campaign totals; with ``run_id`` also the share of one benchmark run (its authorization is enforced on it)."""
     by = {}
     for a in st["attempts"].values():
         by[a["state"]] = by.get(a["state"], 0) + 1
@@ -355,5 +408,10 @@ def summarize(st) -> dict:
             "provider_invocations": sum(len(a["invocations"]) for a in st["attempts"].values()),
             "verified_provider_usd": sum(billed) if billed else None, "billing_entries": st["billing"],
             "n_events": st["n_events"],
+            **({"run_id": run_id,
+                "run_committed_usd": sum(_charge(a) for a in st["attempts"].values() if a["run_id"] == run_id),
+                "run_reserved_outstanding_usd": sum(a["reserve_usd"] for a in st["attempts"].values()
+                                                    if a["run_id"] == run_id and a["state"] in ACTIVE)}
+               if run_id else {}),
             "note": "committed = outstanding reservations + settled estimates (failed/cancelled keep the reservation). "
                     "Estimates from configurable rates; only verified provider billing is authoritative."}

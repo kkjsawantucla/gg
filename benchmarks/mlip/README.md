@@ -27,7 +27,7 @@ Running gg with MACE is a means to that, not the goal.
 benchmarks/mlip/   calculators.py  systems.py  relaxation.py  placement.py  legacy_worker.py  sampling.py
                    global_search.py  descriptor_search.py  metrics.py  reporting.py  run.py  configs/{smoke,pilot,research}.yaml
                    diagnostics.py  mace_compat.py
-benchmarks/cloud/  budget.py (estimates + durable ledger)  ledger_store.py  manifest.py  orchestrate.py
+benchmarks/cloud/  lifecycle.py (dry-run/run/resume)  orchestrate.py  budget.py (estimates + ledger)  manifest.py  gha.py
                    modal_app.py  worker.py  gha.py  aggregate.py  modal_runner.py (deprecated shim)  OPERATIONS.md
 benchmarks/requirements/  offline.txt  orchestrator.txt  mace.txt  modal-worker.txt
 tests/test_mlip_benchmarks.py  tests/test_bench_cloud.py
@@ -196,7 +196,7 @@ python -m benchmarks.mlip.run --campaign smoke --device cpu       # ~25 s, EMT, 
 python -m benchmarks.mlip.run --campaign smoke --list             # job ids and state
 python -m benchmarks.mlip.run --campaign smoke --aggregate        # re-merge + report, no compute
 python -m benchmarks.mlip.mace_compat --model mace-mp-0-small      # Stage 0 locally (pip install -r benchmarks/requirements/mace.txt)
-python -m benchmarks.cloud.orchestrate plan --campaign pilot --stage calibration --budget-usd 0.5   # offline plan
+python -m benchmarks.cloud dry-run --stage full --budget-usd 3      # offline plan + cost estimate, no credentials
 ```
 
 * Jobs are content-hashed. Re-running skips completed jobs (`DONE` marker) and leaves failed ones alone unless you
@@ -208,12 +208,14 @@ python -m benchmarks.cloud.orchestrate plan --campaign pilot --stage calibration
 
 ## The $5 pilot
 
-Run entirely from GitHub Actions; see `benchmarks/cloud/OPERATIONS.md` for configuration, launch steps, the
-expenditure model and the security review.
+Run entirely from GitHub Actions: **Actions → gg — Run Benchmark → Run workflow** (operation `run`, stage `full`,
+a budget). Calibration, placement and search then run automatically in order; results, figures and the
+expenditure summary arrive as the run's summary and artifacts. See `benchmarks/cloud/OPERATIONS.md` for one-time
+configuration, the expenditure model, emergency control and the security review.
 
 | stage | objective | allocation | where |
 |---|---|---:|---|
-| 0 | MACE CPU compatibility | $0 Modal | `Bench 0` workflow (GitHub CPU runner) |
+| 0 | MACE CPU compatibility | $0 Modal | *gg — MACE CPU compatibility* workflow (GitHub CPU runner) |
 | 1 | GPU compatibility + throughput calibration (formate & OH on Cu(111), 10 structures each) | $0.50 | Modal L4 |
 | 2 | Placement: legacy AddBi, rigid, flexible, random geometric; formate/Cu(111) + OH control | $2.00 | Modal, sized from measured throughput, ≥2 paired seeds |
 | 3 | Matched-budget search: conventional BH vs graph_fixed; random GCBH vs grammar GCBH (formate/Cu(111)) | $1.50 | Modal, sized from measured throughput, ≥2 paired seeds |
