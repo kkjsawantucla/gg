@@ -13,7 +13,10 @@ ROOT = os.path.dirname(os.path.dirname(__file__))
 @pytest.mark.parametrize("path", sorted(glob.glob(os.path.join(ROOT, "examples", "**", "*.yaml"), recursive=True)))
 def test_bundled_examples_are_valid(path):
     report = validate_file(path)
-    assert report.ok, str(report)
+    errors = report.errors
+    if "tutorial" in path:  # the tutorial script generates slab.extxyz before using input.yaml
+        errors = [i for i in errors if i.path != "structure"]
+    assert not errors, str(report)
 
 
 _RULE = {"pattern": {"atoms": {"O": "O", "H": "H"}, "bonds": [["O", "H"]]}, "actions": [{"remove": ["H"]}]}
