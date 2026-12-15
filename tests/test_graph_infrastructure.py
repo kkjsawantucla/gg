@@ -1,34 +1,15 @@
 """Shared graph infrastructure (gg.graph): equivalence with the historical graph and periodic
 edge cases (small, triclinic, partially periodic cells)."""
 
-import networkx as nx
 import numpy as np
 import pytest
 from ase import Atoms
 from ase.build import bulk, fcc111, molecule, add_adsorbate
-from ase.data import covalent_radii
-from ase.neighborlist import NeighborList, natural_cutoffs
 
 from gg.graph import (
     GRAPH_VERSION, bond_pairs, connectivity_graph, coordination, periodic_multigraph, structure_graph,
 )
 from gg.utils_graph import atoms_to_graph, get_graph_hash, compare_fullgraph_uniqueness
-
-
-def legacy_graph(atoms, max_bond=0.0, max_bond_ratio=0.0):
-    """Frozen copy of the gg <= 0.6 algorithm (edges only), the reference for equivalence."""
-    nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
-    nl.update(atoms)
-    edges = set()
-    for i in range(len(atoms)):
-        for j, off in zip(*nl.get_neighbors(i)):
-            d = np.linalg.norm(atoms.positions[i] - atoms.positions[j] - off @ atoms.cell.array)
-            rr = covalent_radii[atoms.numbers[i]] + covalent_radii[atoms.numbers[j]]
-            if d <= max(max_bond, max_bond_ratio * rr):
-                edges.add((f"{atoms[i].symbol}_{i}", f"{atoms[j].symbol}_{j}"))
-    g = nx.Graph()
-    g.add_edges_from(edges)
-    return g
 
 
 def _slab_with_water():
@@ -49,19 +30,9 @@ def _cluster():
     return Atoms("Pt6O4H2", positions=rng.uniform(0, 4.5, (12, 3)), cell=[20, 20, 20], pbc=False)
 
 
-@pytest.mark.parametrize("make", [_slab_with_water, _triclinic, _cluster])
-@pytest.mark.parametrize("bond", [{"max_bond": 2.0}, {"max_bond_ratio": 1.2}, {"max_bond": 2.6, "max_bond_ratio": 1.1}])
-def test_equivalent_to_legacy_graph(make, bond):
-    atoms = make()
-    new = atoms_to_graph(atoms, **bond)
-    ref = legacy_graph(atoms, **bond)
-    assert {frozenset(e) for e in new.edges} == {frozenset(e) for e in ref.edges}
-    assert not new.graph["periodic_multi"]
-
-
 def test_selection_and_uniqueness_share_connectivity():
     atoms = _slab_with_water()
-    a = connectivity_graph(atoms, max_bond_ratio=1.2, bond_cap=0.6)
+    a = connectivity_graph(atoms, max_bond_ratio=1.2)
     b = structure_graph(atoms, max_bond_ratio=1.2)
     assert {(min(u, v), max(u, v)) for u, v in a.edges} == {
         tuple(sorted((b.nodes[u]["index"], b.nodes[v]["index"]))) for u, v in b.edges}
@@ -103,11 +74,11 @@ def test_partial_periodicity(pbc):
     assert not np.any(p.shift[:, ~np.asarray(pbc)])
 
 
-def test_bond_cap_is_explicit():
+def test_no_hidden_uniqueness_cutoff():
+    # the uniqueness graph and the selection graph use one criterion (no r_i + r_j + 0.6 ceiling)
     a = Atoms("H2", positions=[[0, 0, 0], [1.5, 0, 0]], cell=[10] * 3)
     assert connectivity_graph(a, max_bond=2.0, max_bond_ratio=0).number_of_edges() == 1
-    assert structure_graph(a, max_bond=2.0).number_of_edges() == 0  # historical ceiling r+r+0.6
-    assert structure_graph(a, max_bond=2.0, bond_cap=None).number_of_edges() == 1
+    assert structure_graph(a, max_bond=2.0, max_bond_ratio=0).number_of_edges() == 1
 
 
 def test_archive_fingerprints_from_older_graph_version_are_recomputed(tmp_path):

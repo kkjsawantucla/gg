@@ -88,7 +88,7 @@ def test_ambiguous_correspondence_is_reported(slab):
         transfer(out, slab)
     with pytest.warns(RuntimeWarning):
         transfer(out, slab, strict=False)
-    assert out.info["gg_identity"] == "unmapped"
+    assert out.info["gg_identity"] == "unknown"
 
 
 def test_insertion_and_deletion_keep_ids(slab):

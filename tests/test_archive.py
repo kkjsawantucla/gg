@@ -5,7 +5,6 @@ import pickle
 import numpy as np
 import pytest
 from ase.build import fcc111, add_adsorbate
-from ase.neighborlist import NeighborList, natural_cutoffs
 from gg.archive import MinimaArchive
 from gg.phase_diag import get_entries_from_archive, get_entries_from_folders
 from gg.utils_graph import atoms_to_graph, is_unique_graph
@@ -15,9 +14,7 @@ PARAMS = {"max_bond": 0, "max_bond_ratio": 1.2, "method": "fullgraph", "depth": 
 
 
 def graph_of(atoms):
-    nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
-    nl.update(atoms)
-    return atoms_to_graph(atoms, nl, max_bond_ratio=1.2)
+    return atoms_to_graph(atoms, max_bond_ratio=1.2)
 
 
 @pytest.fixture(scope="module")

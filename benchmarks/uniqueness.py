@@ -57,7 +57,7 @@ def make_slab():
 def make_graph(atoms):
     nl = NeighborList(natural_cutoffs(atoms), self_interaction=False, bothways=True)
     nl.update(atoms)
-    return atoms_to_graph(atoms, nl, max_bond=2, max_bond_ratio=1.2)
+    return atoms_to_graph(atoms, max_bond=2, max_bond_ratio=1.2)
 
 
 def twin(atoms, rng, rattle):
