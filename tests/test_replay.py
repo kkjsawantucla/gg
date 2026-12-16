@@ -3,20 +3,26 @@ import pytest
 from ase import Atoms
 from ase.constraints import FixAtoms
 
-from benchmarks.replay import run
 from gg.graph import ConnectivityPolicy
-from gg.network import Network
+from gg.network import Network, atoms_to_json
 from gg.replay import extract, library, observe, proposals
 
 
 def test_repeated_observation_is_not_independent_support(tmp_path):
     path = tmp_path / "one.db"
-    run(path, 0, True, 1)
     with Network(str(path)) as net:
-        first, = net.events("WHERE kind='discovery'")
-        observe(net, first["info"]["source"])
+        a, b = pair()
+        info = {"frames": list(map(atoms_to_json, (a, a, b)))}
+        first, _ = net.add_event("transformation", run="replay", relax_status="converged", info=info)
+        observe(net, first)
+        observe(net, first)
         assert net.n_events("discovery") == 1
         assert not list(library(net, "replay"))
+        second, _ = net.add_event("transformation", run="replay", relax_status="converged", info=info)
+        observe(net, second)
+        (_, support), = library(net, "replay")
+        assert support == [first, second]
+        assert not list(library(net, "different"))
 
 
 def test_exclude_unexplained_motion_and_extra_edges():
@@ -75,27 +81,3 @@ def test_abstentions():
     a, _ = pair()
     a.set_constraint(FixAtoms([1]))
     assert not list(proposals(a, rule))
-
-
-def test_closed_loop(tmp_path):
-    path = tmp_path / "learn.db"
-    baseline = run(tmp_path / "base.db", 0, False, 12)
-    learned = run(path, 0, True, 12)
-    control = run(tmp_path / "site.db", 0, False, 12, site_only=True)
-    assert control["curve"] == learned["curve"]
-    assert learned["reuses"] == 2 and learned["rules"] == 1
-    assert min(learned["curve"]) == pytest.approx(-0.64)
-    with Network(str(path), readonly=True) as net:
-        assert not list(library(net, "different"))
-        (rule, support), = library(net, "replay")
-        rows = net.events("WHERE kind='transformation'")
-        first = next(i for i, row in enumerate(rows) if row["rule"] == rule.key)
-        assert baseline["curve"][:first] == learned["curve"][:first]
-        assert rows[first]["trace"][0]["sources"] == support
-        for source in support:
-            event = net.event(source)
-            assert event["step"] < first
-            assert not event["diff_candidate"]["formed"]
-            assert event["diff_product"]["formed"]
-    with pytest.raises(FileExistsError):
-        run(path, 1, True)

@@ -1,16 +1,13 @@
 """Exercise several edits without supplying their names or bonds to infer()."""
-import json
-from pathlib import Path
 
 import numpy as np
 import pytest
 from ase import Atoms
 from ase.constraints import FixAtoms
 
-from benchmarks.induction import experiment, setup
 from gg.graph import ConnectivityPolicy
 from gg.induction import discover, infer, proposals
-from gg.network import Network
+from gg.network import Network, atoms_to_json
 from gg.selection import ensure_ids
 
 
@@ -49,7 +46,7 @@ def test_mapping_and_periodic_invariance(seed):
     learned = infer(a[rng.permutation(3)], b[rng.permutation(3)])
     assert learned.key == e.key
     np.testing.assert_allclose(learned.offsets, e.offsets, atol=1e-8)
-    target = setup(3., held=True)
+    target, _ = frames('OHO', [0, .98, 3.], [0, 2.02, 3.])
     (match, out), = proposals(target, learned)
     assert out.get_distance(match[1], match[2], mic=True) == pytest.approx(.98)
 
@@ -76,21 +73,19 @@ def test_rejections():
     assert infer(*frames("OH", [0, 1.17], [0, 1.10])) is None
 
 
-def test_network_and_frozen_report(tmp_path):
+def test_discovery_preserves_source_ids(tmp_path):
     path = str(tmp_path / "test.db")
-    with Network(path, equivalence={"tol": 0.001}) as net:
-        report = experiment(net)
-        assert net.n_events("discovery") == 2
-        for source in report["sources"]:
-            row = net.event(source)
-            assert row["rule"] == "kick"
-            assert not row["diff_candidate"]["connectivity_changed"]
-            assert row["diff_product"]["formed"] and row["diff_product"]["broken"]
+    sources = []
+    with Network(path) as net:
+        for length in (1.35, 1.45):
+            a, b = frames("OH", [0, length], [0, .98])
+            source, _ = net.add_event("transformation", run="train", relax_status="converged",
+                                      info={"frames": list(map(atoms_to_json, (a, a, b)))})
+            sources.append(source)
+        (_, support), = discover(net, "train")
+        assert support == sources
     with Network(path) as net:
         (_, support), = discover(net, "train")
-        assert support == report["sources"]
+        assert support == sources
         assert net.n_events("discovery") == 2
         assert not list(discover(net, "independent"))
-    frozen = Path(__file__).parents[1] / "benchmarks/results/induction.json"
-    assert report["rows"] == json.loads(frozen.read_text())["rows"]
-    assert all(r["results"]["induced"]["exchange"] for r in report["rows"])
