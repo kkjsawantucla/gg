@@ -19,6 +19,16 @@ VOL_MODELS, VOL_RESULTS = "gg-mlip-bench-models", "gg-mlip-bench-results"
 MODELS_DIR, RESULTS_DIR = "/vol/models", "/vol/results"
 
 
+def plain(obj):
+    """Return values as plain JSON types. Results are unpickled by the orchestrator, which has no torch/numpy-heavy
+    stack: a ``torch.TorchVersion`` (a ``str`` subclass) in the smoke result made the call undecodable there
+    (Dec 2026, run 49641572809)."""
+    def conv(o):  # numpy scalars keep their numeric type; anything else becomes its string form
+        item = getattr(o, "item", None)
+        return item() if callable(item) and getattr(o, "shape", None) == () else str(o)
+    return json.loads(json.dumps(obj, default=conv))
+
+
 def run_invocation(payload: dict, results_root: str, models_dir: str, commit_fn, expected_commit: str,
                    clock=time.time) -> dict:
     """Body of one worker invocation (pure apart from the filesystem; tested without Modal)."""
@@ -53,7 +63,7 @@ def run_invocation(payload: dict, results_root: str, models_dir: str, commit_fn,
     rec.update(end=clock(), runtime_s=clock() - t0,
                status="completed" if all(x["status"] == "ok" for x in out) else "partial")
     write_marker()
-    return {"invocation": inv, "runtime_s": rec["runtime_s"], "results": out}
+    return plain({"invocation": inv, "runtime_s": rec["runtime_s"], "results": out})
 
 
 def smoke_check(spec: dict, models_dir: str, commit: str) -> dict:
@@ -71,7 +81,7 @@ def smoke_check(spec: dict, models_dir: str, commit: str) -> dict:
     atoms.calc = calc
     t1 = time.time()
     e = float(atoms.get_potential_energy())
-    return {"ok": True, "commit": commit, "python": platform.python_version(), "torch": torch.__version__,
+    return plain({"ok": True, "commit": commit, "python": platform.python_version(), "torch": str(torch.__version__),
             "cuda": torch.cuda.is_available(), "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
             "checkpoint_sha256": prov.get("checkpoint_sha256"), "energy": e, "first_energy_s": time.time() - t1,
-            "total_s": time.time() - t0}
+            "total_s": time.time() - t0})
