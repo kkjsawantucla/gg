@@ -91,8 +91,11 @@ class ModalBackend:
             entries = self.vol.listdir(f"/{campaign}/jobs/{job_id}", recursive=True)
         except Exception:  # pylint: disable=broad-except
             return False
+        file_type = self.modal.volume.FileEntryType.FILE
         for e in entries:
-            if getattr(e, "type", None) is not None and "DIRECTORY" in str(e.type).upper():
+            # Only regular files. FileEntryType is an IntEnum: str(DIRECTORY) is "2" on Python 3.13, so matching the
+            # name in str(e.type) never skipped directories (run 49736646735: "... is not a regular file").
+            if e.type != file_type:
                 continue
             rel = os.path.relpath(e.path, f"{campaign}/jobs/{job_id}") if not e.path.startswith("/") else \
                 os.path.relpath(e.path, f"/{campaign}/jobs/{job_id}")
