@@ -14,6 +14,10 @@ local_minima.traj
 gcbh.traj
 gcbh.log
 benchmarks/results/*_raw.jsonl
+# Keep generated experiment artifacts and calibration workspaces local.
+/benchmarks/results/
+/calibration/
+/local-runs/
 # MLIP benchmark artifacts: per-job directories (structures, networks), ledgers, model caches
 benchmarks/results/mlip_*/jobs/
 benchmarks/results/mlip_*/ledger.json

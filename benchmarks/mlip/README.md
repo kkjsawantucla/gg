@@ -221,8 +221,7 @@ configuration, the expenditure model, emergency control and the security review.
 | 3 | Matched-budget search: conventional BH vs graph_fixed; random GCBH vs grammar GCBH (formate/Cu(111)) | $1.50 | Modal, sized from measured throughput, ≥2 paired seeds |
 | reserve | failures, retries, extra validation | $1.00 | campaign cap $5.00 |
 
-Dry-run manifests: `benchmarks/results/mlip_pilot/` (calibration is executable as planned at its commit; stage 2/3
-files are **illustrative**, made with a hypothetical throughput, because real sizing requires the calibration).
+Generate dry-run manifests locally. Sizing stages 2 and 3 requires measured throughput from stage 1.
 
 ## Known limitations
 
