@@ -1,0 +1,411 @@
+{
+ "campaign": "pilot",
+ "n_jobs": 20,
+ "n_completed": 20,
+ "search_by_ensemble": {
+  "fixed": {
+   "methods": {
+    "formate-cu111/conventional_bh": {
+     "n_seeds": 5,
+     "budget": 400,
+     "best_omega": {
+      "n": 5,
+      "median": -100.64640636444092,
+      "lo": -100.6477186203003,
+      "hi": -100.64311046600342,
+      "iqr": 0.0007476806640625
+     },
+     "best_omega_valid": {
+      "n": 5,
+      "median": -100.64640636444092,
+      "lo": -100.6477186203003,
+      "hi": -100.64311046600342,
+      "iqr": 0.0007476806640625
+     },
+     "unique_minima": {
+      "n": 5,
+      "median": 3.0,
+      "lo": 1.0,
+      "hi": 4.0,
+      "iqr": 1.0
+     },
+     "force_evals": {
+      "n": 5,
+      "median": 400.0,
+      "lo": 400.0,
+      "hi": 400.0,
+      "iqr": 0.0
+     },
+     "overshoot_max": 0,
+     "model_calls_by_category": {
+      "initial": 130,
+      "proposal": 1870
+     },
+     "diagnostic_flags": {
+      "converged": 48
+     }
+    },
+    "formate-cu111/graph_fixed": {
+     "n_seeds": 5,
+     "budget": 400,
+     "best_omega": {
+      "n": 5,
+      "median": -100.64521617889405,
+      "lo": -100.6477186203003,
+      "hi": -100.59406871795655,
+      "iqr": 0.0067901611328125
+     },
+     "best_omega_valid": {
+      "n": 5,
+      "median": -100.64521617889405,
+      "lo": -100.6477186203003,
+      "hi": -100.59406871795655,
+      "iqr": 0.0067901611328125
+     },
+     "unique_minima": {
+      "n": 5,
+      "median": 4.0,
+      "lo": 2.0,
+      "hi": 6.0,
+      "iqr": 2.0
+     },
+     "force_evals": {
+      "n": 5,
+      "median": 400.0,
+      "lo": 400.0,
+      "hi": 400.0,
+      "iqr": 0.0
+     },
+     "overshoot_max": 0,
+     "model_calls_by_category": {
+      "initial": 130,
+      "proposal": 1870
+     },
+     "diagnostic_flags": {
+      "converged": 47
+     }
+    }
+   },
+   "n_blocks": 5,
+   "n_complete_blocks": 5,
+   "incomplete_blocks_excluded": [],
+   "baseline": "conventional_bh",
+   "paired": {
+    "formate-cu111/graph_fixed-vs-conventional_bh": {
+     "n_pairs": 5,
+     "median_difference": {
+      "n": 5,
+      "median": 0.001190185546875,
+      "lo": 0.0,
+      "hi": 0.051849365234375,
+      "iqr": 0.00323486328125
+     },
+     "note": "negative = lower (better) Omega than the baseline at the same force-evaluation budget",
+     "wilcoxon_p": null,
+     "test_note": "fewer than 6 paired blocks: no significance test reported"
+    }
+   }
+  },
+  "grand_canonical": {
+   "methods": {
+    "formate-cu111/random_gcbh": {
+     "n_seeds": 5,
+     "budget": 400,
+     "best_omega": {
+      "n": 5,
+      "median": -102.13164520263672,
+      "lo": -102.13165283203125,
+      "hi": -102.13164520263672,
+      "iqr": 0.0
+     },
+     "best_omega_valid": {
+      "n": 5,
+      "median": -102.13164520263672,
+      "lo": -102.13165283203125,
+      "hi": -102.13164520263672,
+      "iqr": 0.0
+     },
+     "unique_minima": {
+      "n": 5,
+      "median": 3.0,
+      "lo": 3.0,
+      "hi": 4.0,
+      "iqr": 1.0
+     },
+     "force_evals": {
+      "n": 5,
+      "median": 400.0,
+      "lo": 400.0,
+      "hi": 400.0,
+      "iqr": 0.0
+     },
+     "overshoot_max": 0,
+     "model_calls_by_category": {
+      "initial": 15,
+      "proposal": 1985
+     },
+     "diagnostic_flags": {
+      "converged": 59
+     }
+    },
+    "formate-cu111/grammar_gcbh": {
+     "n_seeds": 5,
+     "budget": 400,
+     "best_omega": {
+      "n": 5,
+      "median": -102.13164520263672,
+      "lo": -102.13164520263672,
+      "hi": -102.13164520263672,
+      "iqr": 0.0
+     },
+     "best_omega_valid": {
+      "n": 5,
+      "median": -102.13164520263672,
+      "lo": -102.13164520263672,
+      "hi": -102.13164520263672,
+      "iqr": 0.0
+     },
+     "unique_minima": {
+      "n": 5,
+      "median": 4.0,
+      "lo": 3.0,
+      "hi": 7.0,
+      "iqr": 1.0
+     },
+     "force_evals": {
+      "n": 5,
+      "median": 400.0,
+      "lo": 400.0,
+      "hi": 400.0,
+      "iqr": 0.0
+     },
+     "overshoot_max": 0,
+     "model_calls_by_category": {
+      "initial": 15,
+      "proposal": 1985
+     },
+     "diagnostic_flags": {
+      "converged": 45
+     }
+    }
+   },
+   "n_blocks": 5,
+   "n_complete_blocks": 5,
+   "incomplete_blocks_excluded": [],
+   "baseline": "random_gcbh",
+   "paired": {
+    "formate-cu111/grammar_gcbh-vs-random_gcbh": {
+     "n_pairs": 5,
+     "median_difference": {
+      "n": 5,
+      "median": 0.0,
+      "lo": 0.0,
+      "hi": 7.62939453125e-06,
+      "iqr": 0.0
+     },
+     "note": "negative = lower (better) Omega than the baseline at the same force-evaluation budget",
+     "wilcoxon_p": null,
+     "test_note": "fewer than 6 paired blocks: no significance test reported"
+    }
+   }
+  }
+ },
+ "placement_sampler_energy_distributions": {},
+ "n_failed": 0,
+ "placement": {},
+ "search": {
+  "formate-cu111/conventional_bh": {
+   "n_seeds": 5,
+   "budget": 400,
+   "best_omega": {
+    "n": 5,
+    "median": -100.64640636444092,
+    "lo": -100.6477186203003,
+    "hi": -100.64311046600342,
+    "iqr": 0.0007476806640625
+   },
+   "best_omega_valid": {
+    "n": 5,
+    "median": -100.64640636444092,
+    "lo": -100.6477186203003,
+    "hi": -100.64311046600342,
+    "iqr": 0.0007476806640625
+   },
+   "unique_minima": {
+    "n": 5,
+    "median": 3.0,
+    "lo": 1.0,
+    "hi": 4.0,
+    "iqr": 1.0
+   },
+   "force_evals": {
+    "n": 5,
+    "median": 400.0,
+    "lo": 400.0,
+    "hi": 400.0,
+    "iqr": 0.0
+   },
+   "force_evals_per_unique_minimum": {
+    "n": 5,
+    "median": 133.33333333333334,
+    "lo": 100.0,
+    "hi": 400.0,
+    "iqr": 66.66666666666666
+   },
+   "stopped": [
+    "proposal_exhausted: Program does not find a good structure after 30 tests"
+   ]
+  },
+  "formate-cu111/grammar_gcbh": {
+   "n_seeds": 5,
+   "budget": 400,
+   "best_omega": {
+    "n": 5,
+    "median": -102.13164520263672,
+    "lo": -102.13164520263672,
+    "hi": -102.13164520263672,
+    "iqr": 0.0
+   },
+   "best_omega_valid": {
+    "n": 5,
+    "median": -102.13164520263672,
+    "lo": -102.13164520263672,
+    "hi": -102.13164520263672,
+    "iqr": 0.0
+   },
+   "unique_minima": {
+    "n": 5,
+    "median": 4.0,
+    "lo": 3.0,
+    "hi": 7.0,
+    "iqr": 1.0
+   },
+   "force_evals": {
+    "n": 5,
+    "median": 400.0,
+    "lo": 400.0,
+    "hi": 400.0,
+    "iqr": 0.0
+   },
+   "force_evals_per_unique_minimum": {
+    "n": 5,
+    "median": 100.0,
+    "lo": 57.142857142857146,
+    "hi": 133.33333333333334,
+    "iqr": 33.33333333333334
+   },
+   "stopped": [
+    "budget",
+    "proposal_exhausted: Program does not find a good structure after 30 tests"
+   ]
+  },
+  "formate-cu111/graph_fixed": {
+   "n_seeds": 5,
+   "budget": 400,
+   "best_omega": {
+    "n": 5,
+    "median": -100.64521617889405,
+    "lo": -100.6477186203003,
+    "hi": -100.59406871795655,
+    "iqr": 0.0067901611328125
+   },
+   "best_omega_valid": {
+    "n": 5,
+    "median": -100.64521617889405,
+    "lo": -100.6477186203003,
+    "hi": -100.59406871795655,
+    "iqr": 0.0067901611328125
+   },
+   "unique_minima": {
+    "n": 5,
+    "median": 4.0,
+    "lo": 2.0,
+    "hi": 6.0,
+    "iqr": 2.0
+   },
+   "force_evals": {
+    "n": 5,
+    "median": 400.0,
+    "lo": 400.0,
+    "hi": 400.0,
+    "iqr": 0.0
+   },
+   "force_evals_per_unique_minimum": {
+    "n": 5,
+    "median": 100.0,
+    "lo": 66.66666666666667,
+    "hi": 200.0,
+    "iqr": 33.33333333333333
+   },
+   "stopped": [
+    "proposal_exhausted: Program does not find a good structure after 30 tests"
+   ]
+  },
+  "formate-cu111/random_gcbh": {
+   "n_seeds": 5,
+   "budget": 400,
+   "best_omega": {
+    "n": 5,
+    "median": -102.13164520263672,
+    "lo": -102.13165283203125,
+    "hi": -102.13164520263672,
+    "iqr": 0.0
+   },
+   "best_omega_valid": {
+    "n": 5,
+    "median": -102.13164520263672,
+    "lo": -102.13165283203125,
+    "hi": -102.13164520263672,
+    "iqr": 0.0
+   },
+   "unique_minima": {
+    "n": 5,
+    "median": 3.0,
+    "lo": 3.0,
+    "hi": 4.0,
+    "iqr": 1.0
+   },
+   "force_evals": {
+    "n": 5,
+    "median": 400.0,
+    "lo": 400.0,
+    "hi": 400.0,
+    "iqr": 0.0
+   },
+   "force_evals_per_unique_minimum": {
+    "n": 5,
+    "median": 133.33333333333334,
+    "lo": 100.0,
+    "hi": 133.33333333333334,
+    "iqr": 33.33333333333334
+   },
+   "stopped": [
+    "proposal_exhausted: Program does not find a good structure after 30 tests"
+   ]
+  }
+ },
+ "search_unavailable": {},
+ "descriptor": {},
+ "descriptor_unavailable": {},
+ "sampling": {},
+ "throughput": {},
+ "descriptor_overhead_s": {},
+ "cost": {
+  "estimated_usd_local": 0.0,
+  "note": "local execution: no cloud expenditure"
+ },
+ "mu": {
+  "formate-cu111": {
+   "mu": {
+    "H": -3.578843879699707,
+    "O": -5.948361396789551,
+    "C": -12.933218002319336
+   },
+   "reference_energies": {
+    "H": -3.278843879699707,
+    "O": -4.948361396789551,
+    "C": -12.933218002319336
+   }
+  }
+ }
+}
