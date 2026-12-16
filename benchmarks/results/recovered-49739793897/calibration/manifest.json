@@ -1,0 +1,151 @@
+{
+ "authorized_usd": 0.5,
+ "batches": [
+  {
+   "batch": "2c1980deea9bfd1f",
+   "estimate": {
+    "exceeds_runtime_limit": false,
+    "force_evals": 6020,
+    "reserve_usd": 0.33596067200000007,
+    "runtime_s": 631.6,
+    "usd": 0.16798033600000004,
+    "usd_per_second": 0.00026596000000000004
+   },
+   "job_specs": [
+    {
+     "calculator": {
+      "device": "cuda",
+      "dtype": "float32",
+      "model": "mace-mp-0-small"
+     },
+     "campaign": "pilot",
+     "id": "59c4062b3be8f41e",
+     "kind": "calibration",
+     "n": 10,
+     "relax": {
+      "fmax": 0.05,
+      "optimizer": "bfgs",
+      "steps": 300
+     },
+     "seed": 0,
+     "system": "formate-cu111"
+    },
+    {
+     "calculator": {
+      "device": "cuda",
+      "dtype": "float32",
+      "model": "mace-mp-0-small"
+     },
+     "campaign": "pilot",
+     "id": "9447db38e2956531",
+     "kind": "calibration",
+     "n": 10,
+     "relax": {
+      "fmax": 0.05,
+      "optimizer": "bfgs",
+      "steps": 300
+     },
+     "seed": 0,
+     "system": "oh-cu111"
+    }
+   ],
+   "jobs": [
+    "59c4062b3be8f41e",
+    "9447db38e2956531"
+   ],
+   "resources": {
+    "cpu": 2.0,
+    "gpu": "L4",
+    "memory_gib": 8.0
+   },
+   "seconds_per_force_eval": 0.08,
+   "throughput_source": "assumed"
+  }
+ ],
+ "blocks": {},
+ "calculator": {
+  "device": "cuda",
+  "dtype": "float32",
+  "model": "mace-mp-0-small",
+  "threads": 1
+ },
+ "campaign": "pilot",
+ "campaign_cap_usd": 5.0,
+ "checkpoint": {
+  "license": "MIT",
+  "redistributable": true,
+  "sha256": "2ddb079cee0e131eaaf6912ba581b394551ead283e95c99cfe78c605d10b5736",
+  "url": "https://github.com/ACEsuit/mace-mp/releases/download/mace_mp_0/2023-12-10-mace-128-L0_energy_epoch-249.model"
+ },
+ "config_sha256": "d7cd510217f3722f55c28ba043334d468d08d54b826cdd289ef7d1f3204dc713",
+ "device": "cuda",
+ "environment": {
+  "benchmarks/cloud/modal_app.py": "a6230bde04de49efbfbff87f1c0de64ba2451c940cdda5b68402fe427f43ce9a",
+  "benchmarks/cloud/worker.py": "9c1f6f1e232728b8dd9ddf42cc6dff7d8eed65204d50d8beefe42a2e1e319987",
+  "benchmarks/requirements/modal-worker.txt": "3dddd7b08ac2e5352e5349d4ed67900054d9f8c28dbd331e1c8cdb0974f3cc93",
+  "python": "3.13"
+ },
+ "fits_budget": true,
+ "git_commit": "fe9652055be8136a42ea9e8f228008d13d1a5274",
+ "gpu": "L4",
+ "inputs": {
+  "authorized_usd": 0.5,
+  "campaign": "pilot",
+  "dtype": "float32",
+  "gpu": "L4",
+  "head": null,
+  "model": "mace-mp-0-small",
+  "n_seeds": null,
+  "search_budget": null,
+  "stage": "calibration",
+  "systems": null,
+  "throughput": null
+ },
+ "legacy_commit": "3d38e6a8f1fa24e1ad360b90b0e7f9ea64bdce72",
+ "limits": {
+  "max_budget_usd": 0.5,
+  "max_concurrency": 2,
+  "max_jobs": 100,
+  "max_retries": 1,
+  "max_runtime_s": 1800,
+  "model_load_s": 60,
+  "startup_s": 90
+ },
+ "minimum_reserve_usd": 0.33596067200000007,
+ "n_batches": 1,
+ "n_blocks": 0,
+ "n_jobs": 2,
+ "n_seeds_requested": 5,
+ "plan_hash": "cea8033df7903668428791ee3a076173800c17f3cdf3a34e70c0b6852bd3e14c",
+ "planned_at": 1797404488.7879817,
+ "planner": {
+  "python": "3.13.18"
+ },
+ "rates": {
+  "cpu_core": 1.31e-05,
+  "gpu": {
+   "A100-40GB": 0.000583,
+   "A10G": 0.000306,
+   "H100": 0.001097,
+   "L4": 0.000222,
+   "T4": 0.000164
+  },
+  "memory_gib": 2.22e-06
+ },
+ "schema": 2,
+ "seconds_per_force_eval": 0.08,
+ "seeds": [
+  0,
+  1,
+  2,
+  3,
+  4
+ ],
+ "seeds_dropped": [],
+ "stage": "calibration",
+ "stage_max_usd": 0.5,
+ "throughput_source": "assumed",
+ "total_estimated_usd": 0.16798033600000004,
+ "total_force_evals": 6020,
+ "total_reserve_usd": 0.33596067200000007
+}

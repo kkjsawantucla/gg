@@ -1,0 +1,24 @@
+[
+ {
+  "checkpoint": "/vol/models/mace/20231210mace128L0_energy_epoch249model",
+  "checkpoint_sha256": "2ddb079cee0e131eaaf6912ba581b394551ead283e95c99cfe78c605d10b5736",
+  "checkpoint_url": "https://github.com/ACEsuit/mace-mp/releases/download/mace_mp_0/2023-12-10-mace-128-L0_energy_epoch-249.model",
+  "license": "MIT",
+  "available_heads": [
+   "Default"
+  ],
+  "head": "Default",
+  "mace_version": "0.3.17",
+  "torch_version": "2.9.1+cu128",
+  "cuda": true,
+  "gpu": "NVIDIA L4",
+  "spec": {
+   "model": "mace-mp-0-small",
+   "device": "cuda",
+   "dtype": "float32",
+   "threads": 1,
+   "cache_dir": "/vol/models"
+  },
+  "python": "3.13.3"
+ }
+]
