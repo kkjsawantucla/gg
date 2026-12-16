@@ -201,11 +201,13 @@ def project_contacts(atoms, fragments, bounds, *, clearance=0.0):
         d = find_mic(p[left]-p[right], atoms.cell, atoms.pbc)[1]
         return np.r_[d-low, (high-d)[np.isfinite(high)]]
 
+    # Central differences avoid spurious torques on symmetric fragments.
+    # Check actual distances separately from the solver's stopping criterion.
     fit = minimize(lambda x: np.sum(offset(x)**2), np.zeros(6*len(groups)),
-                   method="SLSQP", constraints={"type": "ineq", "fun": margins},
-                   options={"ftol": 1e-10, "maxiter": 300})
+                   method="SLSQP", jac="3-point", constraints={"type": "ineq", "fun": margins},
+                   options={"ftol": 1e-8, "maxiter": 300})
     if not fit.success or not np.all(margins(fit.x) >= -1e-6):
-        raise ValueError("no feasible projection found")
+        raise ValueError(f"no feasible projection found ({fit.message})")
     result = atoms.copy()
     result.positions[:] += offset(fit.x)
     return result
