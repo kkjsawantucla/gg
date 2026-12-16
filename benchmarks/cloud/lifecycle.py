@@ -527,6 +527,13 @@ class Lifecycle:
             self.rep.warnings.append(f"cancellation incomplete: {redact(exc)}; use the control workflow")
 
     def _finish(self):
+        if self.record is not None and self.rep.outcome in ("error", "cancelled"):
+            # The ledger and run record are durable and resume is idempotent (it never resubmits active or completed
+            # batches), so a run that stopped after storage was opened can always be resumed; with budget 0 that only
+            # collects results (run 49736646735 failed while downloading finished search results).
+            self.rep.resumable = True
+            self.rep.message += (f". Completed work is kept: resume with run key `{self.cfg.run_key}` (budget 0 "
+                                 "collects results without new paid work)")
         if self.ledger is not None:
             try:
                 events = self.ledger.store.read()

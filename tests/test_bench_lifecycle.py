@@ -642,3 +642,66 @@ def test_benchmark_workflow_inputs_match_the_validator():
     assert "concurrency" in ctl and ctl["concurrency"]["group"] != wf["jobs"]["benchmark"]["concurrency"]["group"]
     steps = wf["jobs"]["benchmark"]["steps"]
     assert any(s.get("if") == "cancelled()" and "cancel" in s.get("run", "") for s in steps)
+
+
+# ------------------------------------------------------------------ run 49736646735: retrieval of finished work
+class _FileEntryType(__import__("enum").IntEnum):  # same values as modal.volume.FileEntryType (modal 1.7)
+    UNSPECIFIED = 0
+    FILE = 1
+    DIRECTORY = 2
+    SYMLINK = 3
+
+
+def test_modal_file_entry_type_matches_the_stand_in():
+    modal = pytest.importorskip("modal")
+    real = modal.volume.FileEntryType
+    assert all(real[m.name] == m.value for m in _FileEntryType)
+    assert "DIRECTORY" not in str(real.DIRECTORY)        # why the old name match never skipped directories
+
+
+def test_fetch_job_reads_only_regular_files(tmp_path):
+    from types import SimpleNamespace as NS
+    root = "/pilot/jobs/j1"
+    entries = [NS(path=f"{root}/result.json", type=_FileEntryType.FILE),
+               NS(path=f"{root}/work", type=_FileEntryType.DIRECTORY),
+               NS(path=f"{root}/work/opt_folder/opt_2", type=_FileEntryType.DIRECTORY),
+               NS(path=f"{root}/work/opt_folder/opt_2/log.txt", type=_FileEntryType.FILE),
+               NS(path=f"{root}/link", type=_FileEntryType.SYMLINK),
+               NS(path="/pilot/jobs/other/escape.json", type=_FileEntryType.FILE)]
+    files = {e.path: f"data:{e.path}".encode() for e in entries if e.type == _FileEntryType.FILE}
+
+    class Vol:
+        def listdir(self, path, recursive=False):
+            assert path == root and recursive
+            return entries
+
+        def read_file(self, path):
+            if path not in files:
+                raise RuntimeError(f'path "{path}" is not a regular file')   # what Modal raised
+            yield files[path]
+    be = object.__new__(O.ModalBackend)
+    be.modal, be.vol = NS(volume=NS(FileEntryType=_FileEntryType)), Vol()
+    assert be.fetch_job("pilot", "j1", str(tmp_path)) is True
+    got = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file())
+    assert got == ["jobs/j1/result.json", "jobs/j1/work/opt_folder/opt_2/log.txt"]
+
+
+def test_retrieval_failure_after_compute_is_resumable_and_recover_starts_nothing(campaign, tmp_path):
+    fm = FakeModal(str(tmp_path / "vol"))
+    real_fetch = fm.fetch_job
+
+    def broken(campaign_, job_id, dest):
+        if "search" in dest:
+            raise RuntimeError('path "/pilot/jobs/x/work/opt_folder/opt_2" is not a regular file')
+        return real_fetch(campaign_, job_id, dest)
+    fm.fetch_job = broken
+    rep = run(fm, tmp_path / "a")
+    assert rep.outcome == "error" and rep.resumable and "resume with run key `gh1`" in rep.message
+    assert "safely resumable | yes" in (tmp_path / "a" / "summary.md").read_text()
+    n_spawned, n_checks = len(fm.payloads), fm.checks
+    fm.fetch_job = real_fetch
+    rep = run(fm, tmp_path / "b", operation="resume", budget_usd=0.0, wait_s=0.0)    # = control `recover`
+    assert rep.outcome == "completed", rep.message
+    assert rep.stages["search"]["status"] == "completed" and rep.stages["search"].get("results")
+    assert len(fm.payloads) == n_spawned and fm.checks == n_checks                  # no new compute at all
+    assert (tmp_path / "b" / "search" / "metrics.json").exists()
